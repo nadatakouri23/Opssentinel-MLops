@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Prometheus se surveille lui-même
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # CPU / mémoire / réseau / disque de chaque conteneur
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # Latence et erreurs de Locust (Locust tourne sur Windows, hors Docker)
+  - job_name: locust
+    static_configs:
+      - targets: ["host.docker.internal:9646"]
