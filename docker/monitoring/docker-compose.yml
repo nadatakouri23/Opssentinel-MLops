@@ -1,0 +1,66 @@
+# Pile de monitoring OpsSentinel : cAdvisor + Prometheus + Grafana.
+# Lancer depuis ce dossier :  docker compose up -d
+# Ports hôte : 8081 (cAdvisor), 9090 (Prometheus), 3001 (Grafana).
+# Réservés ailleurs : 8080 (TeaStore webui), 3307 (base TeaStore), 8090 (Locust),
+# 9646 (métriques Locust, voir locust/locust_prometheus.py), 3000 (Grafana local déjà présent).
+name: monitoring
+
+services:
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: cadvisor
+    privileged: true            # nécessaire pour lire les cgroups sous Docker Desktop
+    devices:
+      - /dev/kmsg
+    command:
+      - --housekeeping_interval=5s
+      - --docker_only=true
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    ports:
+      - "8081:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # pour joindre Locust qui tourne sur Windows
+    depends_on:
+      - cadvisor
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: grafana-opssentinel
+    ports:
+      - "3001:3000"             # 3000 est déjà occupé par un Grafana local sur cette machine
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin   # à changer hors usage local
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:

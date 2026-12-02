@@ -20,6 +20,7 @@
 4. [Stack technique](#4-stack-technique)
 5. [Structure du repository](#5-structure-du-repository)
 6. [Démarrage rapide](#6-démarrage-rapide)
+   - [Monitoring](#6-bis-monitoring)
 7. [Workflow Git](#7-workflow-git)
 8. [Feuille de route](#8-feuille-de-route)
 9. [Équipe](#9-équipe)
@@ -196,6 +197,78 @@ python scripts/download_data.py
 | Installer les dépendances | À venir |
 | Télécharger les données (SMD, RCAEval) | À venir |
 | Lancer l'API, l'entraînement, l'agent | À venir |
+
+---
+
+## 6 bis. Monitoring
+
+Objectif : **Prometheus est la source unique des données** (entraînement, via un export
+ultérieur, et détection en direct). Rien n'est encore exporté ni entraîné à ce stade.
+
+| Outil | Rôle |
+|---|---|
+| **cAdvisor** | Mesure CPU, mémoire, réseau et disque de chaque conteneur Docker |
+| **`locust_prometheus.py`** | Plugin Locust : publie latence et erreurs par type de requête (sans modifier le locustfile de TeaStore) |
+| **Prometheus** | Interroge les sources toutes les 5 s et stocke les séries temporelles (15 jours) |
+| **Grafana** | Affiche les données ; source et tableau de bord installés automatiquement |
+
+| Fichier | Rôle |
+|---|---|
+| `docker/monitoring/docker-compose.yml` | Lance cAdvisor, Prometheus, Grafana |
+| `docker/monitoring/prometheus/prometheus.yml` | Liste des cibles à interroger, intervalle 5 s |
+| `docker/monitoring/locust/locust_prometheus.py` | Plugin Locust (métriques sur le port 9646) |
+| `docker/monitoring/grafana/provisioning/` | Déclare la source Prometheus et le dossier des tableaux de bord |
+| `docker/monitoring/grafana/dashboards/opssentinel-overview.json` | Tableau de bord fourni |
+
+> **Pourquoi un plugin plutôt que `locust_exporter` ?** Cet exporteur tiers n'a pas eu de
+> version depuis mai 2023 et sa documentation ne confirme pas les percentiles par type de
+> requête (ses percentiles semblent globaux). Le plugin enregistre chaque requête dans un
+> histogramme Prometheus, d'où des percentiles par type de requête (précision limitée par
+> les tranches de l'histogramme).
+
+> **Docker Desktop (Windows)** : cAdvisor ne voit pas les conteneurs si l'option
+> *Settings > General > Use containerd for pulling and storing images* est cochée
+> (erreurs « failed to identify the read-write layer ID »). Il faut la décocher.
+
+**Lancer**
+
+```bash
+# 1. TeaStore
+docker compose -f docker/teastore/docker-compose.yml up -d
+# 2. La pile de monitoring
+docker compose -f docker/monitoring/docker-compose.yml up -d
+# 3. Locust avec le plugin (interface sur le port 8090)
+pip install locust prometheus-client
+locust -f docker/teastore/locust/locustfile.py,docker/monitoring/locust/locust_prometheus.py --web-port 8090
+```
+
+> **Dans l'interface Locust**, le champ *Host* doit être
+> `http://localhost:8080/tools.descartes.teastore.webui`, **sans slash final**. Avec
+> `http://localhost:8080`, les pages répondent 404 et le taux d'erreurs affiche 100 %.
+> Ces erreurs restent enregistrées 15 jours dans Prometheus : ne pas utiliser cette période
+> pour l'entraînement.
+
+| Service | URL | Port hôte |
+|---|---|---|
+| TeaStore | http://localhost:8080/tools.descartes.teastore.webui | 8080 |
+| Base TeaStore | — | 3307 |
+| Locust (interface) | http://localhost:8090 | 8090 |
+| Métriques Locust | http://localhost:9646/metrics | 9646 |
+| cAdvisor | http://localhost:8081 | 8081 |
+| Prometheus | http://localhost:9090 | 9090 |
+| Grafana | http://localhost:3001 (admin / admin) | 3001 |
+
+> Grafana est sur **3001** et non 3000 : un Grafana local occupait déjà 3000 sur la machine.
+
+**Requêtes PromQL de vérification** (à saisir dans Prometheus > Graph)
+
+```promql
+up                                                     # 1 = cible joignable
+count by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{container_label_com_docker_compose_project="teastore"})
+sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_project="teastore"}[30s]))
+sum by (name) (rate(locust_requests_total[30s]))        # requêtes/s par type (Locust lancé)
+histogram_quantile(0.95, sum by (le, name) (rate(locust_request_duration_seconds_bucket[1m])))
+```
 
 ---
 
