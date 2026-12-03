@@ -1,0 +1,44 @@
+# Campagne principale : 4 types x 5 services + spike = 21 combinaisons, x3 répétitions = 63 incidents.
+# Pas de db ni de registry (séquelles jamais vues en conditions réelles).
+# Lancer :  python scripts/run_campaign.py configs/campaign_main.yaml --dry-run
+campaign: main
+seed: 20261204
+warmup_minutes: 10
+normal_minutes:
+  min: 4
+  max: 8
+recovery_allowance_seconds: 20
+repetitions: 3
+shuffle: true
+locust:
+  url: http://localhost:8090
+  start_users: 10
+  users_min: 5
+  users_max: 20
+  change_every_seconds: 60
+  max_step: 3
+  spawn_rate: 2
+labels_file: data/raw/incident_labels_v4.csv
+output_dir: data/raw/campaigns
+incidents:
+  - {type: stop, service: webui, duration: 60}
+  - {type: stop, service: auth, duration: 60}
+  - {type: stop, service: persistence, duration: 60}
+  - {type: stop, service: image, duration: 60}
+  - {type: stop, service: recommender, duration: 60}
+  - {type: pause, service: webui, duration: 60}
+  - {type: pause, service: auth, duration: 60}
+  - {type: pause, service: persistence, duration: 60}
+  - {type: pause, service: image, duration: 60}
+  - {type: pause, service: recommender, duration: 60}
+  - {type: cpu, service: webui, duration: 120, value: 0.25}
+  - {type: cpu, service: auth, duration: 120, value: 0.25}
+  - {type: cpu, service: persistence, duration: 120, value: 0.25}
+  - {type: cpu, service: image, duration: 120, value: 0.25}
+  - {type: cpu, service: recommender, duration: 120, value: 0.25}
+  - {type: memory, service: webui, duration: 120}
+  - {type: memory, service: auth, duration: 120}
+  - {type: memory, service: persistence, duration: 120}
+  - {type: memory, service: image, duration: 120}
+  - {type: memory, service: recommender, duration: 120}
+  - {type: spike, duration: 120, value: 50}

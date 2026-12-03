@@ -1,0 +1,27 @@
+# Campagne pilote (~1 h) : un incident de chaque type, services répartis.
+# Lancer :  python scripts/run_campaign.py configs/campaign_pilot.yaml --dry-run
+campaign: pilot
+seed: 20261203              # même graine + même fichier = même ordre et mêmes durées normales
+warmup_minutes: 10          # chauffe sans incident, enregistrée comme période à exclure
+normal_minutes:             # durée tirée au hasard entre ces bornes, avant chaque incident
+  min: 4
+  max: 8
+recovery_allowance_seconds: 20   # estimation du rétablissement par incident (dry-run seulement)
+repetitions: 1
+shuffle: true
+locust:
+  url: http://localhost:8090
+  start_users: 10
+  users_min: 5
+  users_max: 20
+  change_every_seconds: 60  # variation douce du trafic pendant les périodes normales
+  max_step: 3               # variation maximale (en utilisateurs) à chaque changement
+  spawn_rate: 2
+labels_file: data/raw/incident_labels_v4.csv
+output_dir: data/raw/campaigns
+incidents:
+  - {type: stop,   service: recommender, duration: 60}
+  - {type: pause,  service: image,       duration: 60}
+  - {type: cpu,    service: webui,       duration: 120, value: 0.25}
+  - {type: memory, service: auth,        duration: 120}      # limite auto = ~120 % de l'usage
+  - {type: spike,                        duration: 120, value: 50}

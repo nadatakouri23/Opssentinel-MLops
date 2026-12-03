@@ -39,9 +39,9 @@ READY = {"webui": "OK", "auth": "OK", "persistence": "populated",
          "recommender": "trained", "image": "populated"}
 PROMETHEUS_URL = "http://localhost:9090"
 MAX_CLOCK_OFFSET_S = 2.0
-DEFAULT_LABELS = Path("data/raw/incident_labels_v3.csv")
+DEFAULT_LABELS = Path("data/raw/incident_labels_v4.csv")
 STATE_FILE = Path("data/raw/.incident_state.json")
-FIELDS = ["incident_id", "type", "service", "parameter",
+FIELDS = ["incident_id", "campaign_id", "type", "service", "parameter",
           "start_utc", "start_epoch", "restore_utc", "restore_epoch",
           "recovered_utc", "recovered_epoch", "recovery_seconds", "status",
           "oom_killed", "restarted", "side_effects", "clock_offset_s"]
@@ -468,7 +468,7 @@ def cmd_incident(args):
         elif status == "ok":
             status = "NOT_RECOVERED"
 
-    row = {"incident_id": iid, "type": kind, "service": service, "parameter": value,
+    row = {"incident_id": iid, "campaign_id": args.campaign_id, "type": kind, "service": service, "parameter": value,
            "start_utc": utc(start), "start_epoch": int(start),
            "restore_utc": utc(restore_epoch), "restore_epoch": int(restore_epoch),
            "recovered_utc": utc(recovered_epoch) if recovered_epoch else "",
@@ -536,6 +536,7 @@ def main():
         s.add_argument("--grace", type=int, default=180,
                        help="délai avant de redémarrer un service dépendant hors ligne (s)")
         s.add_argument("--prometheus-url", default=PROMETHEUS_URL)
+        s.add_argument("--campaign-id", default="", help="identifiant de campagne (renseigné par run_campaign.py)")
         s.add_argument("--allow-kill", action="store_true", help="memory : autorise une limite < mémoire utilisée")
         s.add_argument("--locust-url", default="http://localhost:8090")
         s.add_argument("--spawn-rate", type=float, default=10, help="spike : utilisateurs créés par seconde")

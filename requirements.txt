@@ -3,3 +3,4 @@ pyarrow
 huggingface_hub
 jupyter
 locust
+pyyaml
