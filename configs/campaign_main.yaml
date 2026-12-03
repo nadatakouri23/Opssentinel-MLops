@@ -6,7 +6,7 @@ seed: 20261204
 warmup_minutes: 10
 normal_minutes:
   min: 4
-  max: 8
+  max: 6
 recovery_allowance_seconds: 20
 repetitions: 3
 shuffle: true
