@@ -4,3 +4,6 @@ huggingface_hub
 jupyter
 locust
 pyyaml
+matplotlib
+scikit-learn
+mlflow

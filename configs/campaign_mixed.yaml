@@ -1,0 +1,62 @@
+# Mini-campagne MIXTE (proposition, NON lancée) : tous les types d'incident mélangés + du normal, dans UNE seule session.
+# But : casser l'effet de campagne. Dans la campagne mémoire, 100 % des fuites étaient dans une session dont le niveau
+# "normal" était différent (mémoire de db 108 Mo contre 27 Mo). Ici fuites, spikes et autres incidents partagent
+# le même normal : une feature ne peut plus séparer "fuite" de "normal" en reconnaissant la session.
+# Usage prévu : jeu de TEST indépendant (session jamais vue à l'entraînement) pour mesurer la généralisation.
+# Plan :  python scripts/run_campaign.py configs/campaign_mixed.yaml --dry-run
+campaign: mixed
+seed: 20261208
+warmup_minutes: 10
+normal_minutes:
+  min: 4
+  max: 6
+recovery_allowance_seconds: 20
+repetitions: 1
+shuffle: true
+locust:
+  url: http://localhost:8090
+  start_users: 10
+  users_min: 5
+  users_max: 20
+  change_every_seconds: 60
+  max_step: 3
+  spawn_rate: 2
+labels_file: data/raw/incident_labels_v4.csv
+output_dir: data/raw/campaigns
+incidents:
+  # memory_leak : 5 services (dont image, jamais testé) x 2 rythmes de fuite = 10
+  - {type: memory_leak, service: webui, duration: 180, value: 30}
+  - {type: memory_leak, service: webui, duration: 180, value: 80}
+  - {type: memory_leak, service: auth, duration: 180, value: 30}
+  - {type: memory_leak, service: auth, duration: 180, value: 80}
+  - {type: memory_leak, service: persistence, duration: 180, value: 30}
+  - {type: memory_leak, service: persistence, duration: 180, value: 80}
+  - {type: memory_leak, service: image, duration: 180, value: 30}
+  - {type: memory_leak, service: image, duration: 180, value: 80}
+  - {type: memory_leak, service: recommender, duration: 180, value: 30}
+  - {type: memory_leak, service: recommender, duration: 180, value: 80}
+  # spike : 8 (le type le plus rare : 4 incidents seulement aujourd'hui), deux intensités
+  - {type: spike, duration: 120, value: 50}
+  - {type: spike, duration: 120, value: 50}
+  - {type: spike, duration: 120, value: 50}
+  - {type: spike, duration: 120, value: 50}
+  - {type: spike, duration: 120, value: 35}
+  - {type: spike, duration: 120, value: 35}
+  - {type: spike, duration: 120, value: 35}
+  - {type: spike, duration: 120, value: 35}
+  # cpu, pause, stop : un par service (5 x 3 = 15)
+  - {type: cpu, service: webui, duration: 120, value: 0.25}
+  - {type: cpu, service: auth, duration: 120, value: 0.25}
+  - {type: cpu, service: persistence, duration: 120, value: 0.25}
+  - {type: cpu, service: image, duration: 120, value: 0.25}
+  - {type: cpu, service: recommender, duration: 120, value: 0.25}
+  - {type: pause, service: webui, duration: 60}
+  - {type: pause, service: auth, duration: 60}
+  - {type: pause, service: persistence, duration: 60}
+  - {type: pause, service: image, duration: 60}
+  - {type: pause, service: recommender, duration: 60}
+  - {type: stop, service: webui, duration: 60}
+  - {type: stop, service: auth, duration: 60}
+  - {type: stop, service: persistence, duration: 60}
+  - {type: stop, service: image, duration: 60}
+  - {type: stop, service: recommender, duration: 60}
