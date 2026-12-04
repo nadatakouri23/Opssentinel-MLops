@@ -15,7 +15,7 @@ section « Monitoring » du README).
 2. **Injection** de la panne, puis attente de `--duration` secondes.
 3. **Levée** de la panne (`restore`). `Ctrl+C` lève aussi la panne proprement.
 4. **Mesure du rétablissement** : voir ci-dessous.
-5. **Étiquette** ajoutée dans `data/raw/incident_labels_v3.csv` (dossier ignoré par Git).
+5. **Étiquette** ajoutée dans `data/raw/incident_labels_v4.csv` (dossier ignoré par Git).
 
 Toutes les heures sont en **UTC**, avec leur équivalent en secondes epoch, pour s'aligner
 sur Prometheus (`start_epoch` s'utilise directement dans une requête ou un export).
@@ -94,6 +94,23 @@ avant), `--dry-run`.
 | `memory` | Ralentissements ; si la limite est sous la mémoire utilisée, le service est tué (`oom_killed`) | Limite < mémoire utilisée **refusée** sans `--allow-kill`. Un service tué est relancé par le script (`side_effects = start_needed_after_kill`) |
 | `spike` | CPU, mémoire et latence en hausse sur tous les services | Sur 16 Go de RAM, 100 utilisateurs peuvent saturer la machine ; commencer avec peu |
 
+### Signatures observées pendant le pilote (campagne `pilot-20261203T003206Z`)
+
+Mesurées dans Prometheus, une fois par type, sur un seul incident chacun : ce sont des
+observations, pas des statistiques.
+
+| Incident | Ce qui a bougé | Ce qui n'a presque pas bougé |
+|---|---|---|
+| `cpu` webui (0,25 cœur) | CPU de `webui` plafonné à 0,253 cœur (contre 2,475 hors incident) ; **débit Locust effondré** (603 requêtes en 2 min) | Erreurs : 0 |
+| `spike` (50 utilisateurs) | Débit Locust : 326 req/s en moyenne, contre 270 hors incident | Erreurs : 0 |
+| `memory` auth (limite ~120 %) | Limite mémoire visible de 01:01:14 à 01:03:09 | Débit et erreurs normaux : la limite n'a rien dérangé de visible |
+| `stop` recommender | CPU : trou de données ; **mémoire figée** à sa dernière valeur (515 125 248 octets) ; 67 erreurs (environ 0,4 %) | Pas de trou dans la mémoire : cAdvisor ré-expose la dernière valeur |
+| `pause` image | CPU à 0,0000 (contre 0,63 hors incident) ; 4 erreurs | |
+
+À retenir : le **taux d'erreurs seul rate la plupart de ces incidents** (TeaStore répond souvent
+200 même quand un service est tombé). Le débit, le CPU par service et la mémoire sont de
+meilleurs signaux. Le tableau de bord a un panneau « Erreurs par seconde » en plus du pourcentage.
+
 Limites connues :
 - `docker update --cpus 0` et `--memory 0` **ne retirent pas** une limite (testé). Le script
   retire le quota CPU avec `--cpu-quota -1` et remonte la limite mémoire à la mémoire totale
@@ -111,12 +128,13 @@ connu. À utiliser en cas de doute après une interruption brutale.
 
 ## Format du fichier d'étiquettes
 
-`data/raw/incident_labels_v3.csv`, une ligne par incident. Le script refuse d'écrire dans
+`data/raw/incident_labels_v4.csv`, une ligne par incident. Le script refuse d'écrire dans
 un fichier dont l'en-tête est différent.
 
 | Colonne | Signification |
 |---|---|
 | `incident_id` | Identifiant court unique de l'incident |
+| `campaign_id` | Identifiant de la campagne qui a lancé l'incident (voir [campaigns.md](campaigns.md)) ; vide pour un incident lancé à la main |
 | `type` | `stop`, `pause`, `cpu`, `memory` ou `spike` |
 | `service` | Service TeaStore touché (vide pour `spike`) |
 | `parameter` | Valeur utilisée : coeurs (`cpu`), limite **en octets** (`memory`), utilisateurs (`spike`) ; vide pour `stop` et `pause` |

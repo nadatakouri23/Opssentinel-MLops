@@ -6,6 +6,7 @@ Exemples (depuis la racine du projet, Docker Desktop démarré, TeaStore et Locu
   python scripts/inject_incident.py pause  --service recommender --duration 60
   python scripts/inject_incident.py cpu    --service webui --value 0.25 --duration 120
   python scripts/inject_incident.py memory --service auth --duration 120          # limite = ~120 % de l'usage
+  python scripts/inject_incident.py memory_leak --service recommender --duration 180   # fuite simulée : +50 Mo / 15 s, plafond 600 Mo
   python scripts/inject_incident.py spike  --value 100 --duration 180             # pilote Locust (port 8090)
   python scripts/inject_incident.py check-clock                                   # écart horloge Windows / Prometheus
   python scripts/inject_incident.py reset                                         # remet TOUT à la normale
@@ -29,7 +30,18 @@ from pathlib import Path
 
 PROJECT = "teastore"
 SERVICES = ["registry", "db", "persistence", "auth", "image", "recommender", "webui"]
-KINDS = ["stop", "pause", "cpu", "memory", "spike"]
+KINDS = ["stop", "pause", "cpu", "memory", "memory_leak", "spike"]
+# memory_leak : un processus Perl lancé DANS le conteneur (docker exec) réserve de la mémoire par
+# paliers. Aucune limite Docker n'est modifiée et rien n'est tué. Le conteneur compte cette
+# mémoire (cgroup), donc cAdvisor la voit monter. Le script s'arrête seul après sa durée de vie
+# (alarm), même si le script d'injection plante.
+LEAK_PID = "/tmp/ops_leak.pid"   # volontairement SANS le mot-clé du processus (voir leak_kill)
+LEAK_TAG = "opssentinel_leak"    # premier argument du processus Perl (sert à le retrouver)
+LEAK_PERL = (r"my($t,$r,$i,$c,$l)=@ARGV;open(F,'>','/tmp/ops_leak.pid')||die;print F $$;close F;alarm($l);"
+             r"my $s=int($r*1048576);my $m=int($c*1048576);my $n=0;my @k;"
+             r"while(1){if($n+$s<=$m){my $b='';vec($b,$s-1,8)=1;push @k,\$b;$n+=$s}sleep($i)}")
+LEAK_MAX_CAP_MB = 1024   # plafond maximal accepté
+LEAK_MIN_FREE_MB = 1500  # mémoire libre à garder dans la VM en plus du plafond
 BASE_URL = "http://localhost:8080/tools.descartes.teastore.webui"
 STATUS_URL = BASE_URL + "/status"
 SHOP_URLS = [BASE_URL + "/", BASE_URL + "/category?page=1&category=2",
@@ -39,9 +51,9 @@ READY = {"webui": "OK", "auth": "OK", "persistence": "populated",
          "recommender": "trained", "image": "populated"}
 PROMETHEUS_URL = "http://localhost:9090"
 MAX_CLOCK_OFFSET_S = 2.0
-DEFAULT_LABELS = Path("data/raw/incident_labels_v3.csv")
+DEFAULT_LABELS = Path("data/raw/incident_labels_v4.csv")
 STATE_FILE = Path("data/raw/.incident_state.json")
-FIELDS = ["incident_id", "type", "service", "parameter",
+FIELDS = ["incident_id", "campaign_id", "type", "service", "parameter",
           "start_utc", "start_epoch", "restore_utc", "restore_epoch",
           "recovered_utc", "recovered_epoch", "recovery_seconds", "status",
           "oom_killed", "restarted", "side_effects", "clock_offset_s"]
@@ -106,6 +118,23 @@ def parse_size(text):
 def used_memory_bytes(cid):
     out = run(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", cid], False)
     return parse_size(out.split("/")[0])
+
+
+def vm_available_mb(cid):
+    """Mémoire disponible (Mo) dans la VM Docker, lue depuis /proc/meminfo d'un conteneur."""
+    out = run(["docker", "exec", cid, "sh", "-c", "grep MemAvailable /proc/meminfo"], False)
+    return int(out.split()[1]) // 1024
+
+
+def leak_kill(cid, dry):
+    """Arrête le processus de fuite d'un conteneur (par son PID, puis par son marqueur).
+
+    Le motif `[o]pssentinel_leak` ne se reconnaît pas lui-même : sans cette astuce, pkill
+    tuerait aussi le shell qui l'exécute. Ne fait rien si aucun processus n'existe.
+    """
+    sh = (f"if [ -f {LEAK_PID} ]; then kill $(cat {LEAK_PID}) 2>/dev/null; rm -f {LEAK_PID}; fi; "
+          f"pkill -f '[{LEAK_TAG[0]}]{LEAK_TAG[1:]}' 2>/dev/null; true")
+    run(["docker", "exec", cid, "sh", "-c", sh], dry, check=False)
 
 
 def http_get(url, timeout=10):
@@ -299,8 +328,22 @@ def append_label(path, row):
 
 
 # ------------------------------------------------------------------- incidents
-def inject(kind, cid, value, dry):
+def inject(kind, cid, value, dry, leak=None):
     """Applique l'incident Docker ; retourne la fonction qui le défait."""
+    if kind == "memory_leak":
+        rate, interval, cap, lifetime = leak
+        leak_kill(cid, dry)  # nettoie un éventuel processus oublié avant de commencer
+        run(["docker", "exec", "-d", cid, "perl", "-e", LEAK_PERL, LEAK_TAG,
+             f"{rate:g}", str(interval), str(cap), str(lifetime)], dry)
+        if not dry:
+            time.sleep(2)
+            alive = run(["docker", "exec", cid, "sh", "-c",
+                         f"kill -0 $(cat {LEAK_PID} 2>/dev/null) 2>/dev/null && echo oui || echo non"],
+                        False, check=False)
+            if alive != "oui":
+                leak_kill(cid, False)
+                raise RuntimeError("le processus de fuite de mémoire n'a pas démarré dans le conteneur")
+        return lambda: leak_kill(cid, dry)
     if kind == "stop":
         run(["docker", "stop", cid], dry)
         return lambda: run(["docker", "start", cid], dry)
@@ -328,6 +371,7 @@ def cmd_incident(args):
     side_effects = []
     cid = None
     value = args.value or ""
+    leak = used_before = None
 
     # ---- vérifications AVANT de toucher à quoi que ce soit (aucune étiquette si échec)
     clock_off = ""
@@ -375,6 +419,25 @@ def cmd_incident(args):
                              f"({used / 1024**2:.0f} MiB) : le service serait tué. Refusé. "
                              "Ajoute --allow-kill si c'est voulu.")
                 value = str(limit)
+        if kind == "memory_leak":
+            rate = float(value) if value else 50.0
+            interval, cap = args.leak_interval, args.leak_cap
+            if rate <= 0 or interval <= 0 or cap < rate or cap > LEAK_MAX_CAP_MB:
+                sys.exit(f"Paramètres de fuite invalides : {rate:g} Mo toutes les {interval} s, plafond {cap} Mo "
+                         f"(le plafond doit être entre le pas et {LEAK_MAX_CAP_MB} Mo).")
+            leak = (rate, interval, cap, args.duration + 60)
+            value = f"{rate:g}MB/{interval}s,cap{cap}MB"
+            if dry:
+                print("  (dry-run) mémoire disponible de la VM lue via : docker exec <id> grep MemAvailable /proc/meminfo")
+            else:
+                avail = vm_available_mb(cid)
+                used_before = used_memory_bytes(cid)
+                print(f"  mémoire du conteneur : {used_before / 1024**2:.0f} MiB ; disponible dans la VM : {avail} Mo ; "
+                      f"fuite : +{rate:g} Mo toutes les {interval} s, plafond {cap} Mo")
+                if avail < cap + LEAK_MIN_FREE_MB:
+                    sys.exit(f"Pas assez de mémoire libre dans la VM Docker ({avail} Mo disponibles, il en faut "
+                             f"{cap + LEAK_MIN_FREE_MB} Mo = plafond + {LEAK_MIN_FREE_MB} Mo de marge). Refusé, "
+                             "aucune étiquette écrite.")
     iid = uuid.uuid4().hex[:8]
     print(f"Incident {iid} : {kind} {service} {value} pendant {args.duration} s")
 
@@ -409,7 +472,7 @@ def cmd_incident(args):
                     if not reached:
                         raise RuntimeError(f"Locust n'est pas revenu à {orig_users} utilisateurs (vu : {seen})")
         else:
-            restore = inject(kind, cid, value, dry)
+            restore = inject(kind, cid, value, dry, leak)
         if dry:
             print(f"  (dry-run) attente de {args.duration} s ignorée")
         else:
@@ -427,6 +490,12 @@ def cmd_incident(args):
     finally:
         if cid and not dry:
             snapshot = inspect_state(cid)  # AVANT la remise en marche (OOMKilled y est encore visible)
+        if kind == "memory_leak" and cid and not dry and restore:
+            try:  # pour contrôle : mémoire en fin d'incident, juste avant d'arrêter la fuite
+                print(f"  mémoire du conteneur en fin d'incident : {used_memory_bytes(cid) / 1024**2:.0f} MiB "
+                      f"(avant : {used_before / 1024**2:.0f} MiB)")
+            except Exception:  # noqa: BLE001
+                pass
         if restore:
             try:
                 restore()
@@ -468,7 +537,7 @@ def cmd_incident(args):
         elif status == "ok":
             status = "NOT_RECOVERED"
 
-    row = {"incident_id": iid, "type": kind, "service": service, "parameter": value,
+    row = {"incident_id": iid, "campaign_id": args.campaign_id, "type": kind, "service": service, "parameter": value,
            "start_utc": utc(start), "start_epoch": int(start),
            "restore_utc": utc(restore_epoch), "restore_epoch": int(restore_epoch),
            "recovered_utc": utc(recovered_epoch) if recovered_epoch else "",
@@ -504,6 +573,8 @@ def cmd_reset(args):
                 run(["docker", "unpause", cid], False, check=False)
             if not st["running"]:
                 run(["docker", "start", cid], False, check=False)
+        if dry or inspect_state(cid)["running"]:
+            leak_kill(cid, dry)  # arrête une éventuelle fuite de mémoire simulée
         run(["docker", "update", "--cpu-quota", "-1", cid], dry, check=False)
         total = total or ("<mémoire-totale-VM>" if dry else vm_memory_bytes())
         run(["docker", "update", "--memory", total, "--memory-swap", total, cid], dry, check=False)
@@ -529,13 +600,19 @@ def main():
     for kind in KINDS:
         s = sub.add_parser(kind)
         s.add_argument("--service", choices=SERVICES)
-        s.add_argument("--value", help="cpu : coeurs (0.25) ; memory : limite (300m) ; spike : utilisateurs (défaut 100)")
+        s.add_argument("--value", help="cpu : coeurs (0.25) ; memory : limite (300m) ; memory_leak : Mo ajoutés "
+                                       "à chaque palier (défaut 50) ; spike : utilisateurs (défaut 100)")
+        if kind == "memory_leak":
+            s.add_argument("--leak-interval", type=int, default=15, help="memory_leak : secondes entre deux paliers (défaut 15)")
+            s.add_argument("--leak-cap", type=int, default=600,
+                           help=f"memory_leak : plafond total en Mo (défaut 600, max {LEAK_MAX_CAP_MB})")
         s.add_argument("--duration", type=int, default=120, help="durée en secondes (défaut 120)")
         s.add_argument("--labels", type=Path, default=DEFAULT_LABELS)
         s.add_argument("--recovery-timeout", type=int, default=420, help="délai max de rétablissement (s)")
         s.add_argument("--grace", type=int, default=180,
                        help="délai avant de redémarrer un service dépendant hors ligne (s)")
         s.add_argument("--prometheus-url", default=PROMETHEUS_URL)
+        s.add_argument("--campaign-id", default="", help="identifiant de campagne (renseigné par run_campaign.py)")
         s.add_argument("--allow-kill", action="store_true", help="memory : autorise une limite < mémoire utilisée")
         s.add_argument("--locust-url", default="http://localhost:8090")
         s.add_argument("--spawn-rate", type=float, default=10, help="spike : utilisateurs créés par seconde")
