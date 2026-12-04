@@ -1,0 +1,40 @@
+# Campagne mémoire : fuite de mémoire simulée (memory_leak) seule, 5 services x 3 répétitions = 15 incidents.
+# Chaque répétition utilise un rythme de fuite différent (30, 50, 80 Mo toutes les 15 s, plafond 600 Mo)
+# pour que le modèle n'apprenne pas une pente unique par coeur. `value` = Mo ajoutés par palier.
+# Pas de db ni de registry (même choix que la campagne principale).
+# Lancer :  python scripts/run_campaign.py configs/campaign_memory.yaml --dry-run
+campaign: memory
+seed: 20261205
+warmup_minutes: 10
+normal_minutes:
+  min: 3
+  max: 5
+recovery_allowance_seconds: 20
+repetitions: 1
+shuffle: true
+locust:
+  url: http://localhost:8090
+  start_users: 10
+  users_min: 5
+  users_max: 20
+  change_every_seconds: 60
+  max_step: 3
+  spawn_rate: 2
+labels_file: data/raw/incident_labels_v4.csv
+output_dir: data/raw/campaigns
+incidents:
+  - {type: memory_leak, service: webui, duration: 180, value: 30}
+  - {type: memory_leak, service: webui, duration: 180, value: 50}
+  - {type: memory_leak, service: webui, duration: 180, value: 80}
+  - {type: memory_leak, service: auth, duration: 180, value: 30}
+  - {type: memory_leak, service: auth, duration: 180, value: 50}
+  - {type: memory_leak, service: auth, duration: 180, value: 80}
+  - {type: memory_leak, service: persistence, duration: 180, value: 30}
+  - {type: memory_leak, service: persistence, duration: 180, value: 50}
+  - {type: memory_leak, service: persistence, duration: 180, value: 80}
+  - {type: memory_leak, service: image, duration: 180, value: 30}
+  - {type: memory_leak, service: image, duration: 180, value: 50}
+  - {type: memory_leak, service: image, duration: 180, value: 80}
+  - {type: memory_leak, service: recommender, duration: 180, value: 30}
+  - {type: memory_leak, service: recommender, duration: 180, value: 50}
+  - {type: memory_leak, service: recommender, duration: 180, value: 80}
