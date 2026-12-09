@@ -206,7 +206,7 @@ def last_label(labels, cid, since):
     return rows[-1] if rows else None
 
 
-def run_incident(cfg, item, cid, labels):
+def run_incident(cfg, item, cid, labels, refusal_file=None):
     cmd = [sys.executable, str(INJECT), item["type"], "--duration", str(item["duration"]),
            "--labels", str(labels), "--campaign-id", cid]
     if item["service"]:
@@ -214,10 +214,29 @@ def run_incident(cfg, item, cid, labels):
     if item.get("value") is not None:
         cmd += ["--value", str(item["value"])]
     cmd += [str(x) for x in cfg.get("inject_extra_args", [])]
+    if item["type"] == "memory_leak" and refusal_file:
+        refusal_file.unlink(missing_ok=True)  # jamais de refus périmé d'un incident précédent
+        cmd += ["--refusal-file", str(refusal_file)]
     since = time.time()
     log(f"Incident {item['index']} : {item['type']} {item['service'] or ''} ({item['duration']} s)")
     rc = subprocess.run(cmd).returncode
     return rc, last_label(labels, cid, since)
+
+
+def memory_refusal(item, rc, row, refusal_file):
+    """Détails du refus si, et seulement si, la fuite a été refusée faute de mémoire ; sinon None.
+
+    Les quatre conditions sont exigées ensemble : type memory_leak, code de sortie réservé, aucune
+    étiquette écrite (donc rien d'injecté) et fichier de refus présent. Sinon : arrêt de sécurité.
+    """
+    if item["type"] != "memory_leak" or rc != ii.EXIT_NO_MEMORY or row is not None:
+        return None
+    try:
+        info = json.loads(refusal_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    refusal_file.unlink(missing_ok=True)
+    return info if info.get("reason") == "memoire_insuffisante" else None
 
 
 def reset_all():
@@ -268,13 +287,25 @@ def execute(journal, jpath, args):
         save(jpath, journal)
 
     for item in plan:
-        if item["state"] == "done" or (item["state"] == "failed" and not args.retry_failed):
+        if item["state"] == "done" or (item["state"] in ("failed", "skipped") and not args.retry_failed):
             continue
         log(f"Période normale de {fmt_dur(item['normal_before_seconds'])} avant l'incident {item['index']}/{len(plan)}")
         normal_period(load, item["normal_before_seconds"], "normal", random.Random(f"{seed}:{item['index']}"))
         item["state"], item["attempts"] = "running", item["attempts"] + 1
         save(jpath, journal)
-        rc, row = run_incident(cfg, item, cid, labels)
+        refusal_file = cdir / "refusal.json"
+        rc, row = run_incident(cfg, item, cid, labels, refusal_file)
+        refusal = memory_refusal(item, rc, row, refusal_file)
+        if refusal:  # seul cas toléré : on note et on continue, rien n'a été injecté
+            item["state"], item["skip"] = "skipped", refusal
+            journal.setdefault("skipped", []).append(
+                {"index": item["index"], "type": item["type"], "service": item["service"],
+                 "value": item.get("value"), **refusal})
+            save(jpath, journal)
+            log(f"Incident {item['index']} SAUTÉ : mémoire libre {refusal['available_mb']} Mo, "
+                f"il en fallait {refusal['required_mb']} Mo. La campagne continue.")
+            load.sync()
+            continue
         if row is None or rc != 0:
             item["state"] = "failed"
             raise Abort(f"inject_incident.py a échoué (code {rc}) sans produire d'étiquette : "
@@ -372,6 +403,9 @@ def main():
         save(jpath, journal)
     done = sum(i["state"] == "done" for i in journal["plan"])
     log(f"Campagne {journal['status']} : {done}/{len(journal['plan'])} incidents faits. Journal : {jpath}")
+    for s in journal.get("skipped", []):
+        log(f"  sauté faute de mémoire : #{s['index']} {s['type']} {s['service']} "
+            f"({s['available_mb']} Mo libres, {s['required_mb']} Mo requis)")
     if journal["status"] in ("aborted", "interrupted"):
         print(f"Pour reprendre : python scripts/run_campaign.py --resume {journal['campaign_id']}")
     sys.exit(code)

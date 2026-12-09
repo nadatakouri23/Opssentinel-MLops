@@ -42,6 +42,9 @@ LEAK_PERL = (r"my($t,$r,$i,$c,$l)=@ARGV;open(F,'>','/tmp/ops_leak.pid')||die;pri
              r"while(1){if($n+$s<=$m){my $b='';vec($b,$s-1,8)=1;push @k,\$b;$n+=$s}sleep($i)}")
 LEAK_MAX_CAP_MB = 1024   # plafond maximal accepté
 LEAK_MIN_FREE_MB = 1500  # mémoire libre à garder dans la VM en plus du plafond
+# Code de sortie réservé à UN SEUL cas : fuite refusée faute de mémoire libre (rien n'a été touché).
+# run_campaign.py saute alors l'incident ; tout autre code non nul arrête la campagne.
+EXIT_NO_MEMORY = 3
 BASE_URL = "http://localhost:8080/tools.descartes.teastore.webui"
 STATUS_URL = BASE_URL + "/status"
 SHOP_URLS = [BASE_URL + "/", BASE_URL + "/category?page=1&category=2",
@@ -124,6 +127,19 @@ def vm_available_mb(cid):
     """Mémoire disponible (Mo) dans la VM Docker, lue depuis /proc/meminfo d'un conteneur."""
     out = run(["docker", "exec", cid, "sh", "-c", "grep MemAvailable /proc/meminfo"], False)
     return int(out.split()[1]) // 1024
+
+
+def refuse_no_memory(refusal_file, service, available_mb, required_mb):
+    """Refuse la fuite faute de mémoire libre : aucune étiquette, code de sortie EXIT_NO_MEMORY."""
+    print(f"Pas assez de mémoire libre dans la VM Docker ({available_mb} Mo disponibles, il en faut "
+          f"{required_mb} Mo = plafond + {LEAK_MIN_FREE_MB} Mo de marge). Refusé, aucune étiquette écrite.",
+          file=sys.stderr)
+    if refusal_file:
+        refusal_file.write_text(json.dumps({
+            "reason": "memoire_insuffisante", "service": service, "available_mb": available_mb,
+            "required_mb": required_mb, "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }), encoding="utf-8")
+    sys.exit(EXIT_NO_MEMORY)
 
 
 def leak_kill(cid, dry):
@@ -435,9 +451,7 @@ def cmd_incident(args):
                 print(f"  mémoire du conteneur : {used_before / 1024**2:.0f} MiB ; disponible dans la VM : {avail} Mo ; "
                       f"fuite : +{rate:g} Mo toutes les {interval} s, plafond {cap} Mo")
                 if avail < cap + LEAK_MIN_FREE_MB:
-                    sys.exit(f"Pas assez de mémoire libre dans la VM Docker ({avail} Mo disponibles, il en faut "
-                             f"{cap + LEAK_MIN_FREE_MB} Mo = plafond + {LEAK_MIN_FREE_MB} Mo de marge). Refusé, "
-                             "aucune étiquette écrite.")
+                    refuse_no_memory(args.refusal_file, service, avail, cap + LEAK_MIN_FREE_MB)
     iid = uuid.uuid4().hex[:8]
     print(f"Incident {iid} : {kind} {service} {value} pendant {args.duration} s")
 
@@ -604,6 +618,8 @@ def main():
                                        "à chaque palier (défaut 50) ; spike : utilisateurs (défaut 100)")
         if kind == "memory_leak":
             s.add_argument("--leak-interval", type=int, default=15, help="memory_leak : secondes entre deux paliers (défaut 15)")
+            s.add_argument("--refusal-file", type=Path,
+                           help="memory_leak : fichier JSON écrit si la fuite est refusée faute de mémoire")
             s.add_argument("--leak-cap", type=int, default=600,
                            help=f"memory_leak : plafond total en Mo (défaut 600, max {LEAK_MAX_CAP_MB})")
         s.add_argument("--duration", type=int, default=120, help="durée en secondes (défaut 120)")
