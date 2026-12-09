@@ -12,16 +12,19 @@ Ce que fait le script
      Aucun niveau absolu : la mémoire de db (27 Mo ou 108 Mo selon la campagne) ne peut plus identifier la campagne.
   2. Supprime les doublons : réseau émis (= réseau reçu), pages rps (= la charge), puis toute feature corrélée
      à plus de 0,95 avec une feature déjà gardée (corrélations calculées sur le train).
-  3. Entraîne 3 modèles : référence "latence seule", IsolationForest (train normal seulement),
-     régression logistique (train, classes équilibrées).
+  3. Entraîne 4 modèles : référence "latence seule", IsolationForest (train normal seulement),
+     régression logistique et Random Forest (train, classes équilibrées).
   4. Choisit hyperparamètres et seuil sur VAL. Le TEST n'est évalué qu'avec --final, une seule fois.
   5. Évalue par ligne, par type d'incident et par incident (détecté ? délai ? fausses alarmes par heure).
   6. Mesure ce qui reste de l'effet de campagne (voir "diagnostic de campagne").
   7. Suit tout dans MLflow (base locale mlruns/, ignorée par git).
+  8. EXAMEN FINAL (--final --external) : les mêmes modèles et seuils sur la session `test_externe` de dataset_v3,
+     une seule fois (le résultat est écrit dans docs/examen_final.json, qui bloque tout nouveau passage).
 
 Exemples :
     python scripts/train_baseline.py --no-mlflow          # développement : val seulement
     python scripts/train_baseline.py --final              # run officiel : val + test, tout dans MLflow
+    python scripts/train_baseline.py --final --external   # examen final sur la session jamais vue (une fois)
 """
 import argparse
 import hashlib
@@ -34,7 +37,7 @@ from pathlib import Path
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import IsolationForest
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
@@ -51,6 +54,9 @@ TYPES = ["cpu", "pause", "stop", "spike", "memory_leak"]
 LOAD = "rps_product"
 DATA = "data/processed/dataset_v2.parquet"
 MANIFEST = "data/processed/dataset_v2.manifest.json"
+DATA_SHA = "46ea9b046008da80"                          # dataset sur lequel les modèles sont appris
+EXTERNAL_DATA = "data/processed/dataset_v3.parquet"     # seul le split test_externe en est lu
+EXTERNAL_REPORT = "docs/examen_final.json"
 
 
 def log(msg=""):
@@ -234,22 +240,55 @@ def campaign_probe(Xtr, Xev, camp_tr, camp_ev):
     return float(roc_auc_score(camp_ev == "memory", p))
 
 
+# ------------------------------------------------------------------ examen final
+def load_external():
+    """Lignes de la session jamais vue, avec les mêmes features causales (calculées segment par segment)."""
+    df = pd.read_parquet(EXTERNAL_DATA)
+    df = df[df.split == "test_externe"].sort_values("epoch").reset_index(drop=True)
+    if df.empty:
+        sys.exit("Aucune ligne test_externe dans " + EXTERNAL_DATA)
+    X, elig = build_features(df)
+    return df[elig].reset_index(drop=True), X[elig].reset_index(drop=True)
+
+
+def external_report(results, models, chosen, D, sha):
+    clean = lambda v: None if isinstance(v, float) and np.isnan(v) else v
+    out = {"campagnes": sorted(D.campaign_id.unique()), "lignes": int(len(D)), "dataset_apprentissage_sha256": sha,
+           "dataset_externe_sha256": hashlib.sha256(Path(EXTERNAL_DATA).read_bytes()).hexdigest()[:16],
+           "modele_choisi_sur_val_avant_examen": chosen, "modeles": {}}
+    for n, r in results.items():
+        e, inc = r["externe"]
+        out["modeles"][n] = {
+            "parametres": models[n]["params"], "seuil": models[n]["thr"], "lignes": e["row"],
+            "fausses_alarmes_par_heure": e["fausses_alarmes_par_heure"], "heures_normales": e["heures_normales"],
+            "par_type": {t: {k: clean(v) for k, v in x.items()} for t, x in e["type"].items()},
+            "incidents": [{k: clean(v) for k, v in row.items()} for row in inc.to_dict("records")]}
+    return out
+
+
 # ------------------------------------------------------------------ principal
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--final", action="store_true", help="évalue AUSSI le test (une seule fois), pour le run officiel")
     ap.add_argument("--no-mlflow", action="store_true")
+    ap.add_argument("--external", action="store_true", help="examen final sur test_externe (avec --final), une seule fois")
     ap.add_argument("--seed", type=int, default=20261207)
     ap.add_argument("--experiment", default="opssentinel-baseline")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent
     os.chdir(root)
+    if args.external and not args.final:
+        sys.exit("--external s'utilise avec --final.")
+    if args.external and Path(EXTERNAL_REPORT).exists():
+        sys.exit(f"L'examen final a déjà été passé ({EXTERNAL_REPORT}) : il ne se refait pas.")
     df = pd.read_parquet(DATA).sort_values("epoch").reset_index(drop=True)
     man = json.loads(Path(MANIFEST).read_text(encoding="utf-8"))
     raw_feats = man["colonnes"]["features"]
     sha = hashlib.sha256(Path(DATA).read_bytes()).hexdigest()[:16]
     log(f"dataset_v2 : {len(df)} lignes, {len(raw_feats)} features brutes (sha256 {sha})")
+    if sha != DATA_SHA:
+        sys.exit(f"dataset_v2 a changé (attendu {DATA_SHA}).")
 
     X_all, elig = build_features(df)
     assert not any(c.startswith(("y_", "split", "campaign", "segment", "epoch", "timestamp")) for c in X_all.columns)
@@ -286,6 +325,18 @@ def main():
             best = (ap_, C, lr, sc_)
     models["regression_logistique"] = {"score": best[3], "params": {"C": best[1], "class_weight": "balanced"}, "model": best[2]}
 
+    best = None
+    for leaf in [1, 5, 20]:
+        rf = RandomForestClassifier(n_estimators=300, min_samples_leaf=leaf, class_weight="balanced_subsample",
+                                    random_state=args.seed, n_jobs=-1).fit(Xk[tr], ytr[tr])
+        sc_ = rf.predict_proba(Xk)[:, 1]
+        ap_ = average_precision_score(ytr[va], sc_[va])
+        log(f"   forêt min_samples_leaf={leaf:<3} PR-AUC val = {ap_:.3f}")
+        if best is None or ap_ > best[0]:
+            best = (ap_, leaf, rf, sc_)
+    models["random_forest"] = {"score": best[3], "model": best[2],
+                               "params": {"n_estimators": 300, "min_samples_leaf": best[1], "class_weight": "balanced_subsample"}}
+
     # seuil choisi sur val (jamais sur test)
     results = {}
     for name, m in models.items():
@@ -294,6 +345,22 @@ def main():
         results[name] = {"val": evaluate(name, D[va], s[va], m["thr"])}
         if args.final:
             results[name]["test"] = evaluate(name, D[te], s[te], m["thr"])
+
+    # modèle retenu : choisi sur val, AVANT de regarder l'examen final
+    chosen = max(results, key=lambda n: results[n]["val"][0]["row"]["pr_auc"])
+    log(f"Modèle retenu d'après val (PR-AUC) : {chosen}")
+
+    if args.external:
+        De, Xe = load_external()
+        Xek = Xe[kept]
+        scores = {"reference_latence": Xe[[f"dev_lat95_{p}" for p in PAGES]].max(axis=1).values,
+                  "isolation_forest": -models["isolation_forest"]["model"].score_samples(Xek),
+                  "regression_logistique": models["regression_logistique"]["model"].decision_function(scaler.transform(Xek)),
+                  "random_forest": models["random_forest"]["model"].predict_proba(Xek)[:, 1]}
+        for name in models:
+            results[name]["externe"] = evaluate(name, De, scores[name], models[name]["thr"])
+        Path(EXTERNAL_REPORT).write_text(
+            json.dumps(external_report(results, models, chosen, De, sha), ensure_ascii=False, indent=2), encoding="utf-8")
 
     # diagnostic de campagne : normaux seulement
     camp = D.campaign_id.str.split("-").str[0].values
@@ -327,6 +394,8 @@ def main():
     show("val")
     if args.final:
         show("test")
+    if args.external:
+        show("externe")
     log(f"\nDiagnostic de campagne (AUC pour retrouver la campagne mémoire sur des lignes NORMALES ; 0,5 = impossible) : "
         f"niveaux bruts {probe['niveaux_bruts']:.3f}  |  features gardées {probe['features_gardees']:.3f}")
     if hasattr(models["regression_logistique"]["model"], "coef_"):
@@ -337,6 +406,8 @@ def main():
     # ------------------------------------------------ MLflow + figure
     if args.final:
         make_figure(results)
+    if args.external:
+        make_figure(results, "externe", "docs/figures/fig09_examen_final.png")
     if args.no_mlflow:
         return
     import mlflow
@@ -347,11 +418,12 @@ def main():
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     except Exception:
         commit = ""
-    split_names = ["val"] + (["test"] if args.final else [])
+    split_names = ["val"] + (["test"] if args.final else []) + (["externe"] if args.external else [])
     for name, m in models.items():
         with mlflow.start_run(run_name=name + ("" if args.final else "_dev")):
             mlflow.set_tags({"dataset": "dataset_v2", "dataset_sha256": sha, "git_commit": commit,
-                             "test_evalue": str(args.final), "etape": "baseline"})
+                             "test_evalue": str(args.final), "examen_final": str(args.external),
+                             "modele_retenu_val": str(name == chosen), "etape": "baseline"})
             mlflow.log_params({**{k: str(v) for k, v in m["params"].items()}, "n_features": len(kept),
                                "n_features_avant_dedoublonnage": X.shape[1], "base_s": BASE_ROWS * STEP,
                                "pente_s": SLOPE_ROWS * STEP, "alarme_k_lignes": K_ALARM, "corr_max": CORR_MAX,
@@ -379,34 +451,39 @@ def main():
                 mlflow.sklearn.log_model(m["model"], name="model", skops_trusted_types=["sklearn.tree._tree.Tree"])
             if args.final and Path("docs/figures/fig08_baseline_par_type.png").exists():
                 mlflow.log_artifact("docs/figures/fig08_baseline_par_type.png")
+            if args.external:
+                mlflow.log_artifact("docs/figures/fig09_examen_final.png")
+                mlflow.log_artifact(EXTERNAL_REPORT)
     for p in Path("mlruns").glob("_tmp_incidents_*.csv"):
         p.unlink()
     log("\nMLflow : mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db   (puis http://localhost:5000)")
 
 
-def make_figure(results):
+def make_figure(results, split="test", path="docs/figures/fig08_baseline_par_type.png"):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     names = list(results)
-    cols = {"reference_latence": "#9aa5b1", "isolation_forest": "#e07b39", "regression_logistique": "#2471a3"}
+    cols = {"reference_latence": "#9aa5b1", "isolation_forest": "#e07b39", "regression_logistique": "#2471a3",
+            "random_forest": "#2e8b57"}
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.2))
-    w = 0.26
+    w = 0.8 / len(names)
+    off = (np.arange(len(names)) - (len(names) - 1) / 2) * w
+    label = "test" if split == "test" else "session jamais vue"
     for i, n in enumerate(names):
-        e = results[n]["test"][0]
-        ax[0].bar(np.arange(5) + (i - 1) * w, [e["type"].get(t, {}).get("recall_lignes", 0) for t in TYPES], w, color=cols[n], label=n)
-        ax[1].bar(np.arange(5) + (i - 1) * w, [e["type"].get(t, {}).get("detectes", 0) / max(e["type"].get(t, {}).get("incidents", 1), 1)
-                                              for t in TYPES], w, color=cols[n])
-    for a, t in zip(ax[:2], ["Part des lignes d'incident en alarme (test)", "Part des incidents détectés (test)"]):
+        e = results[n][split][0]
+        ax[0].bar(np.arange(5) + off[i], [e["type"].get(t, {}).get("recall_lignes", 0) for t in TYPES], w, color=cols[n], label=n)
+        ax[1].bar(np.arange(5) + off[i], [e["type"].get(t, {}).get("detectes", 0) / max(e["type"].get(t, {}).get("incidents", 1), 1)
+                                          for t in TYPES], w, color=cols[n])
+    for a, t in zip(ax[:2], [f"Part des lignes d'incident en alarme ({label})", f"Part des incidents détectés ({label})"]):
         a.set_xticks(range(5)); a.set_xticklabels(TYPES); a.set_ylim(0, 1.05); a.set_title(t); a.grid(alpha=.25)
     ax[0].legend(fontsize=8)
     for i, n in enumerate(names):
-        e = results[n]["test"][0]
-        ax[2].bar(i, e["fausses_alarmes_par_heure"], color=cols[n])
-    ax[2].set_xticks(range(3)); ax[2].set_xticklabels([n[:12] for n in names], fontsize=8)
-    ax[2].set_title("Fausses alarmes par heure de normal (test)"); ax[2].grid(alpha=.25)
+        ax[2].bar(i, results[n][split][0]["fausses_alarmes_par_heure"], color=cols[n])
+    ax[2].set_xticks(range(len(names))); ax[2].set_xticklabels([n[:12] for n in names], fontsize=8)
+    ax[2].set_title(f"Fausses alarmes par heure de normal ({label})"); ax[2].grid(alpha=.25)
     plt.tight_layout(); Path("docs/figures").mkdir(parents=True, exist_ok=True)
-    plt.savefig("docs/figures/fig08_baseline_par_type.png", dpi=150); plt.close()
+    plt.savefig(path, dpi=150); plt.close()
 
 
 if __name__ == "__main__":

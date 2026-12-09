@@ -1,6 +1,6 @@
 # Baseline de détection d'anomalies
 
-Script : `python scripts/train_baseline.py` (`--no-mlflow` pour développer sur `val` seulement ; `--final` pour le run officiel, qui évalue `test` une seule fois et enregistre tout dans MLflow).
+Script : `python scripts/train_baseline.py` (`--no-mlflow` pour développer sur `val` seulement ; `--final` pour le run officiel, qui évalue `test` et enregistre tout dans MLflow ; `--final --external` pour l'examen final, passé une seule fois).
 Données : `data/processed/dataset_v2.parquet` (lecture seule). Suivi : `mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db` puis http://localhost:5000 (le dossier `mlruns/` est ignoré par git).
 
 ## Ce que la baseline applique de l'EDA
@@ -24,6 +24,7 @@ Choix à connaître :
 1. **reference_latence** : règle sans apprentissage (pire variation de latence p95 parmi les 9 pages). Sert de plancher.
 2. **isolation_forest** : appris sur les lignes **normales** du train seulement (300 arbres).
 3. **regression_logistique** : apprise sur le train avec classes équilibrées ; `C = 1` choisi sur le PR-AUC de `val`.
+4. **random_forest** (ajouté avant l'examen final) : 300 arbres, classes équilibrées ; `min_samples_leaf = 1` choisi sur le PR-AUC de `val`.
 
 ## Résultats (test, run officiel)
 
@@ -32,6 +33,7 @@ Choix à connaître :
 | reference_latence | 0,653 | 0,542 | 0,566 | 0,554 | 22 % | 14,6 |
 | isolation_forest | 0,664 | 0,486 | 0,578 | 0,528 | 28 % | 27,8 |
 | **regression_logistique** | **0,880** | **0,880** | **0,795** | **0,835** | **5 %** | **4,0** |
+| random_forest | 0,877 | 0,766 | 0,839 | 0,801 | 12 % | 13,2 |
 
 Par type, régression logistique (test) : part des lignes d'incident en alarme / incidents détectés / délai médian.
 
@@ -52,16 +54,36 @@ Par type, régression logistique (test) : part des lignes d'incident en alarme /
 - **`memory_leak` dans sa campagne** : la régression logistique garde 0 % de fausses détections sur les lignes normales de la campagne mémoire et détecte 95 % des lignes de fuite (AUC 0,98). Mais il n'y a que 2 incidents de fuite en test, tous de la même campagne : seule une autre session peut confirmer ce résultat.
 - **Aucun réglage sur le test** : les résultats du test sont identiques entre les deux exécutions du script (la première s'est arrêtée à l'enregistrement MLflow, corrigé ensuite sans changer le modèle).
 
-## Mini-campagne mixte (proposition, non lancée)
+## Examen final : session jamais vue (`test_externe`)
 
-`configs/campaign_mixed.yaml` : 33 incidents dans une seule session, avec du normal entre chaque.
+Campagne `mixed-20261208T005233Z` (30 incidents, plan dans `configs/campaign_mixed.yaml`). Mêmes modèles, mêmes features
+et mêmes seuils (appris sur `dataset_v2`). **Passé une seule fois** ; détail par incident dans `examen_final.json`,
+figure `figures/fig09_examen_final.png`.
 
-| Type | Nombre | Détail |
+| Modèle | PR-AUC | Précision | Rappel | F1 | Fausses détections (lignes normales) | Fausses alarmes / heure | Incidents détectés |
+|---|---|---|---|---|---|---|---|
+| reference_latence | 0,697 | 0,590 | 0,458 | 0,516 | 23 % | 17,4 | 26 / 30 |
+| isolation_forest | 0,765 | 0,898 | 0,425 | 0,577 | 3 % | 1,5 | 22 / 30 |
+| **regression_logistique** | **0,908** | **0,951** | **0,717** | **0,817** | **3 %** | **3,6** | **30 / 30** |
+| random_forest | 0,896 | 0,911 | 0,727 | 0,809 | 5 % | 6,5 | 30 / 30 |
+
+Par type : part des lignes d'incident en alarme / incidents détectés.
+
+| Type | regression_logistique | random_forest |
 |---|---|---|
-| memory_leak | 10 | 5 services (dont `image`, jamais testé) x 2 rythmes (30 et 80 Mo / 15 s) |
-| spike | 8 | 4 à 50 utilisateurs, 4 à 35 |
-| cpu | 5 | 1 par service |
-| pause | 5 | 1 par service |
-| stop | 5 | 1 par service (dont `webui`, absent du train) |
+| cpu | 78 % · 5/5 | 83 % · 5/5 |
+| pause | 88 % · 5/5 | 93 % · 5/5 |
+| stop | 86 % · 5/5 | 94 % · 5/5 |
+| spike | 43 % · 8/8 | 54 % · 8/8 |
+| memory_leak | 83 % · 7/7 | 72 % · 7/7 |
 
-Durée estimée par `python scripts/run_campaign.py configs/campaign_mixed.yaml --dry-run` : **4 h 10** (de 3 h 43 à 4 h 51), dont 10 min de chauffe et environ 2 h 40 de périodes normales. Plan aléatoire mais reproductible (graine 20261208), types entremêlés. Usage prévu : **jeu de test d'une session jamais vue** par les modèles.
+### Lecture
+
+- Les deux modèles supervisés **gardent leur niveau** sur une session inconnue (PR-AUC proche de celui de `test`).
+- **Choix du modèle** : le critère fixé avant l'examen (PR-AUC de `val`) désignait `random_forest` (0,919 contre 0,898).
+  La régression logistique a moins de fausses alarmes sur `val` (1,4 contre 4,1 par heure), sur `test` et sur la session
+  externe. La retenir à la place est un choix fait **après** avoir vu l'examen : son score externe est alors
+  légèrement optimiste. L'écart de PR-AUC entre les deux est faible.
+- `spike` reste le point faible (environ la moitié des lignes en alarme, mais chaque pic est détecté).
+- **Limites** : même PC, même application, même profil de charge. Ce n'est pas la preuve que le modèle marcherait
+  ailleurs. 3,6 fausses alarmes par heure restent beaucoup pour une vraie exploitation.

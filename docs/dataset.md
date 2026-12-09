@@ -74,3 +74,19 @@ Sorties dans `data/processed/` (ignoré par git) :
 - **Effet de campagne (découvert par l'EDA, `notebooks/01_eda.ipynb`)** : tous les `memory_leak` viennent de la campagne mémoire, qui n'a que 126 lignes normales en train. Le niveau « normal » change d'une campagne à l'autre (mémoire de `db` : 27 Mo en principale, 108 Mo en mémoire ; mémoire de `webui` : ~2 080 Mo contre ~1 060 Mo). Une feature comme `mem_db` sépare donc « campagne mémoire » des autres (AUC 0,97), pas « fuite » de « normal » (dans la campagne : 0,61). **À l'entraînement : comparer chaque service à sa propre base récente (variation relative, pente), évaluer `memory_leak` avec les normaux de sa campagne.**
 - **`err_*` absent dépend de la campagne** (mémoire 78 %, pilote 83 à 100 %, principale 8 à 17 %, y compris en normal) : ne pas utiliser « err est absent » comme feature.
 - **Figures** : `docs/figures/fig01` à `fig07` (classes, valeurs manquantes, courbes d'incidents, signature par type, boxplots, corrélations, effet de campagne).
+
+## `dataset_v3` : ajout de la session de test final
+
+`python scripts/build_dataset.py --short-names --name dataset_v3`
+
+- Lignes train/val/test **identiques à `dataset_v2`** (vérifié : 4 165 lignes, mêmes valeurs, splits et segments).
+- En plus, le split **`test_externe`** : campagne `mixed-20261208T005233Z`, 1 884 lignes, 30 incidents
+  (cpu 5, memory_leak 7, pause 5, spike 8, stop 5).
+- 3 fuites (`image`, `auth`, `webui`, 80 Mo) sautées faute de mémoire libre (1 195, 433 et 827 Mo pour 2 100 requis) :
+  aucune étiquette, et le normal qui les précédait est exclu comme « hors période planifiée ».
+
+**Verrou « test final »** (`TEST_ONLY_PREFIXES` dans `build_dataset.py`) : une campagne `mixed-…` va en entier dans
+`test_externe`, jamais en train, val ou test ; le script échoue et n'écrit rien sinon.
+
+Règles pour ce split : modèles de la baseline (train de `dataset_v2`, sha256 `46ea9b046008da80`, commit `c830387`,
+seuils du `val`), **une seule évaluation**, aucun choix de seuil, de paramètres ou de features d'après le résultat.

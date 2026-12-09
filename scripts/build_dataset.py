@@ -25,6 +25,8 @@ Protections contre le leakage (détail dans docs/dataset.md) :
   6. `segment_id` : suite continue de lignes utilisables d'un même split. Les fenêtres glissantes
      de l'entraînement doivent rester DANS un segment (jamais à cheval sur deux).
   7. Contrôles d'intégrité automatiques en fin de script (le script échoue s'ils ne passent pas).
+  8. VERROU test final : la campagne mixte va en entier dans le split `test_externe` et n'entre pas dans
+     le tirage train/val/test (les splits des autres campagnes ne changent donc pas).
 
 Exemples :
     python scripts/build_dataset.py --dry-run
@@ -47,6 +49,10 @@ LABEL_COLS = ["y_anomaly", "y_type", "y_service", "y_incident_id"]
 META_COLS = ["timestamp", "epoch", "campaign_id", "split", "segment_id"]
 # types d'incident sans signal visible dans les métriques (voir docs/incidents.md)
 NO_SIGNAL_TYPES = {"memory"}
+# VERROU : les campagnes dont le nom commence ainsi sont un TEST FINAL. Elles vont en entier dans
+# "test_externe" : jamais d'entraînement, de choix de seuil, de paramètres ou de features dessus.
+TEST_ONLY_PREFIXES = ("mixed",)
+EXTERNAL_SPLIT = "test_externe"
 
 
 # Noms courts (option --short-names) : seuls les NOMS changent, jamais les valeurs ni les unités.
@@ -193,13 +199,17 @@ def load_incidents(labels_file: Path, campaign_ids):
 
 def assign_splits(valid: pd.DataFrame, seed: int, frac: float):
     """Split par incident, stratifié par type puis réparti entre services. Les incidents du pilote
-    (1 par type, plan différent) vont toujours en train."""
+    (1 par type, plan différent) vont toujours en train. Les campagnes « test final » vont en entier dans
+    test_externe et sont retirées AVANT le tirage."""
     rng = random.Random(seed)
     split = {}
     for iid, camp in zip(valid["incident_id"], valid["campaign_id"]):
-        if camp.startswith("pilot"):
+        if camp.startswith(TEST_ONLY_PREFIXES):
+            split[iid] = EXTERNAL_SPLIT
+        elif camp.startswith("pilot"):
             split[iid] = "train"
-    for typ, g in valid[~valid["campaign_id"].str.startswith("pilot")].groupby("type"):
+    drawn = ~valid["campaign_id"].str.startswith(("pilot",) + TEST_ONLY_PREFIXES)
+    for typ, g in valid[drawn].groupby("type"):
         by_service = {}
         for iid, svc in sorted(zip(g["incident_id"], g["service"])):
             by_service.setdefault(svc, []).append(iid)
@@ -406,6 +416,14 @@ def main():
           not any(c.startswith(("y_", "locust_users")) or c in META_COLS for c in feature_cols))
     gaps_ok = not (flags["no_infra"] | flags["no_locust"] | flags["after_gap"])[usable].any()
     check("aucune ligne utilisable dans un trou de mesure", gaps_ok)
+    locked_rows = ds["campaign_id"].str.startswith(TEST_ONLY_PREFIXES)
+    check("VERROU : toutes les lignes des campagnes test final sont en test_externe",
+          (ds.loc[locked_rows, "split"] == EXTERNAL_SPLIT).all(), f"{int(locked_rows.sum())} ligne(s)")
+    check("VERROU : test_externe ne contient que des campagnes test final",
+          locked_rows[ds["split"] == EXTERNAL_SPLIT].all())
+    locked_inc = [i for i, c in zip(inc["incident_id"], inc["campaign_id"]) if c.startswith(TEST_ONLY_PREFIXES)]
+    check("VERROU : aucun incident test final en train/val/test",
+          all(split_of.get(i, EXTERNAL_SPLIT) == EXTERNAL_SPLIT for i in locked_inc), f"{len(locked_inc)} incident(s)")
     bad_checks = [c for c in checks if not c["ok"]]
 
     # ---- 6. comptages
@@ -472,6 +490,7 @@ def main():
                        "seed": args.seed, "fraction_val_et_test_par_type": args.holdout_fraction,
                        "types_sans_signal_exclus": [] if args.include_no_signal_types else sorted(NO_SIGNAL_TYPES)},
         "sources": [n for n, _ in metas], "labels": args.labels,
+        "campagnes_test_final": sorted(c for c in camps if c.startswith(TEST_ONLY_PREFIXES)),
         "colonnes": {"meta": META_COLS, "labels": LABEL_COLS, "features": feature_cols},
         "correspondance_noms": mapping or None,   # ancien nom -> nouveau nom (voir aussi .columns.csv)
         "colonne_retiree": {"locust_users_target": "dérivée des étiquettes pour les spikes + simple consigne"},
@@ -485,6 +504,7 @@ def main():
         "controles": checks, "avertissements": warnings,
         "regles": [
             "Entraîner/ajuster seuils et normalisation sur train ; choisir hyperparamètres/seuil sur val ; test = une seule fois à la fin.",
+            "test_externe = session jamais vue : une seule évaluation, aucun choix (seuil, paramètres, features) d'après elle.",
             "Fenêtres glissantes : uniquement vers le passé et dans un même segment_id.",
             "Aucune imputation dans ce fichier. NaN d'un service arrêté (stop) = signal ; " + ("err_* vide != 0." if args.short_names else "locust_errors_per_s vide != 0.") + "",
             "Ne jamais utiliser y_*, campaign_id, split, segment_id, epoch, timestamp comme features.",

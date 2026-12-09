@@ -1,0 +1,1435 @@
+{
+  "campagnes": [
+    "mixed-20261208T005233Z"
+  ],
+  "lignes": 1698,
+  "dataset_apprentissage_sha256": "46ea9b046008da80",
+  "dataset_externe_sha256": "9ece2fcc54e54e28",
+  "modele_choisi_sur_val_avant_examen": "random_forest",
+  "modeles": {
+    "reference_latence": {
+      "parametres": {
+        "regle": "max des dev_lat95 sur les 9 pages"
+      },
+      "seuil": 0.15224767678438428,
+      "lignes": {
+        "precision": 0.5904936014625228,
+        "recall": 0.45750708215297453,
+        "f1": 0.515562649640862,
+        "fpr": 0.22580645161290322,
+        "pr_auc": 0.6972629984565915,
+        "roc_auc": 0.7355658297541807
+      },
+      "fausses_alarmes_par_heure": 17.419354838709676,
+      "heures_normales": 1.3777777777777778,
+      "par_type": {
+        "cpu": {
+          "recall_lignes": 0.7520661157024794,
+          "auc_vs_normal": 0.8775576512929886,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 15.0
+        },
+        "pause": {
+          "recall_lignes": 0.7833333333333333,
+          "auc_vs_normal": 0.8753360215053764,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 15.0
+        },
+        "stop": {
+          "recall_lignes": 0.8615384615384616,
+          "auc_vs_normal": 0.8968207196029777,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "spike": {
+          "recall_lignes": 0.5472636815920398,
+          "auc_vs_normal": 0.7849010993419997,
+          "incidents": 8,
+          "detectes": 8,
+          "delai_median_s": 2.5
+        },
+        "memory_leak": {
+          "recall_lignes": 0.07335907335907337,
+          "auc_vs_normal": 0.5580940964005481,
+          "incidents": 7,
+          "detectes": 3,
+          "delai_median_s": 0.0
+        }
+      },
+      "incidents": [
+        {
+          "incident_id": "31afb465",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.56
+        },
+        {
+          "incident_id": "9fc10061",
+          "type": "pause",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "0d6f967a",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.16216216216216217
+        },
+        {
+          "incident_id": "9a9c2bc8",
+          "type": "stop",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "96239a80",
+          "type": "memory_leak",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.05405405405405406
+        },
+        {
+          "incident_id": "59010aee",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.5
+        },
+        {
+          "incident_id": "d1d96106",
+          "type": "cpu",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.875
+        },
+        {
+          "incident_id": "4140516b",
+          "type": "pause",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "dc57116f",
+          "type": "memory_leak",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.0
+        },
+        {
+          "incident_id": "e1dbaa7e",
+          "type": "stop",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "a4558b43",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.0
+        },
+        {
+          "incident_id": "0d219054",
+          "type": "memory_leak",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.13513513513513514
+        },
+        {
+          "incident_id": "6c560b34",
+          "type": "pause",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 20.0,
+          "part_lignes_alarmes": 0.6666666666666666
+        },
+        {
+          "incident_id": "2e2ab558",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.05405405405405406
+        },
+        {
+          "incident_id": "93757eb6",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.52
+        },
+        {
+          "incident_id": "7f6fc26d",
+          "type": "pause",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.75
+        },
+        {
+          "incident_id": "db9103fa",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 145.0,
+          "part_lignes_alarmes": 0.10810810810810811
+        },
+        {
+          "incident_id": "eab17225",
+          "type": "cpu",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 30.0,
+          "part_lignes_alarmes": 0.68
+        },
+        {
+          "incident_id": "19a1ebaa",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.5416666666666666
+        },
+        {
+          "incident_id": "3f218240",
+          "type": "cpu",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 45.0,
+          "part_lignes_alarmes": 0.4583333333333333
+        },
+        {
+          "incident_id": "8c6f5167",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.52
+        },
+        {
+          "incident_id": "6e48d85d",
+          "type": "cpu",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9583333333333334
+        },
+        {
+          "incident_id": "c1d67c3f",
+          "type": "stop",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.7692307692307693
+        },
+        {
+          "incident_id": "d0a60e67",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.48
+        },
+        {
+          "incident_id": "0e7b9dab",
+          "type": "stop",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.7692307692307693
+        },
+        {
+          "incident_id": "5af936cc",
+          "type": "pause",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 30.0,
+          "part_lignes_alarmes": 0.5
+        },
+        {
+          "incident_id": "d9ab5d40",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.52
+        },
+        {
+          "incident_id": "18b7a9e3",
+          "type": "cpu",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.7916666666666666
+        },
+        {
+          "incident_id": "769009b7",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.7307692307692307
+        },
+        {
+          "incident_id": "55a19b83",
+          "type": "stop",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        }
+      ]
+    },
+    "isolation_forest": {
+      "parametres": {
+        "n_estimators": 300,
+        "fit": "train normal seulement"
+      },
+      "seuil": 0.40482259805422566,
+      "lignes": {
+        "precision": 0.8982035928143712,
+        "recall": 0.42492917847025496,
+        "f1": 0.5769230769230769,
+        "fpr": 0.034274193548387094,
+        "pr_auc": 0.7654516508005054,
+        "roc_auc": 0.7602948231746323
+      },
+      "fausses_alarmes_par_heure": 1.4516129032258065,
+      "heures_normales": 1.3777777777777778,
+      "par_type": {
+        "cpu": {
+          "recall_lignes": 0.7603305785123967,
+          "auc_vs_normal": 0.8957361370301254,
+          "incidents": 5,
+          "detectes": 4,
+          "delai_median_s": 7.5
+        },
+        "pause": {
+          "recall_lignes": 0.9166666666666666,
+          "auc_vs_normal": 0.9679939516129031,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "stop": {
+          "recall_lignes": 0.8461538461538461,
+          "auc_vs_normal": 0.9468982630272954,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 10.0
+        },
+        "spike": {
+          "recall_lignes": 0.44776119402985076,
+          "auc_vs_normal": 0.7327625982988285,
+          "incidents": 8,
+          "detectes": 8,
+          "delai_median_s": 5.0
+        },
+        "memory_leak": {
+          "recall_lignes": 0.03088803088803089,
+          "auc_vs_normal": 0.623439251463445,
+          "incidents": 7,
+          "detectes": 0,
+          "delai_median_s": null
+        }
+      },
+      "incidents": [
+        {
+          "incident_id": "31afb465",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.48
+        },
+        {
+          "incident_id": "9fc10061",
+          "type": "pause",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "0d6f967a",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.0
+        },
+        {
+          "incident_id": "9a9c2bc8",
+          "type": "stop",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "96239a80",
+          "type": "memory_leak",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.02702702702702703
+        },
+        {
+          "incident_id": "59010aee",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.5384615384615384
+        },
+        {
+          "incident_id": "d1d96106",
+          "type": "cpu",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9583333333333334
+        },
+        {
+          "incident_id": "4140516b",
+          "type": "pause",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "dc57116f",
+          "type": "memory_leak",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.0
+        },
+        {
+          "incident_id": "e1dbaa7e",
+          "type": "stop",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "a4558b43",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.05405405405405406
+        },
+        {
+          "incident_id": "0d219054",
+          "type": "memory_leak",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.0
+        },
+        {
+          "incident_id": "6c560b34",
+          "type": "pause",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "2e2ab558",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.05405405405405406
+        },
+        {
+          "incident_id": "93757eb6",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.44
+        },
+        {
+          "incident_id": "7f6fc26d",
+          "type": "pause",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "db9103fa",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.08108108108108109
+        },
+        {
+          "incident_id": "eab17225",
+          "type": "cpu",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.92
+        },
+        {
+          "incident_id": "19a1ebaa",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.4166666666666667
+        },
+        {
+          "incident_id": "3f218240",
+          "type": "cpu",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": false,
+          "delai_s": null,
+          "part_lignes_alarmes": 0.041666666666666664
+        },
+        {
+          "incident_id": "8c6f5167",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.44
+        },
+        {
+          "incident_id": "6e48d85d",
+          "type": "cpu",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "c1d67c3f",
+          "type": "stop",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "d0a60e67",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.44
+        },
+        {
+          "incident_id": "0e7b9dab",
+          "type": "stop",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "5af936cc",
+          "type": "pause",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "d9ab5d40",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.28
+        },
+        {
+          "incident_id": "18b7a9e3",
+          "type": "cpu",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9583333333333334
+        },
+        {
+          "incident_id": "769009b7",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.5384615384615384
+        },
+        {
+          "incident_id": "55a19b83",
+          "type": "stop",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        }
+      ]
+    },
+    "regression_logistique": {
+      "parametres": {
+        "C": 1.0,
+        "class_weight": "balanced"
+      },
+      "seuil": -0.3584255175070113,
+      "lignes": {
+        "precision": 0.9511278195488722,
+        "recall": 0.71671388101983,
+        "f1": 0.8174474959612278,
+        "fpr": 0.02620967741935484,
+        "pr_auc": 0.9075241069929101,
+        "roc_auc": 0.8968861372566939
+      },
+      "fausses_alarmes_par_heure": 3.629032258064516,
+      "heures_normales": 1.3777777777777778,
+      "par_type": {
+        "cpu": {
+          "recall_lignes": 0.7768595041322314,
+          "auc_vs_normal": 0.9023510397227406,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 10.0
+        },
+        "pause": {
+          "recall_lignes": 0.8833333333333333,
+          "auc_vs_normal": 0.9749327956989247,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "stop": {
+          "recall_lignes": 0.8615384615384616,
+          "auc_vs_normal": 0.9314671215880893,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 10.0
+        },
+        "spike": {
+          "recall_lignes": 0.43283582089552236,
+          "auc_vs_normal": 0.8032418552399293,
+          "incidents": 8,
+          "detectes": 8,
+          "delai_median_s": 10.0
+        },
+        "memory_leak": {
+          "recall_lignes": 0.833976833976834,
+          "auc_vs_normal": 0.940247851538174,
+          "incidents": 7,
+          "detectes": 7,
+          "delai_median_s": 10.0
+        }
+      },
+      "incidents": [
+        {
+          "incident_id": "31afb465",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.52
+        },
+        {
+          "incident_id": "9fc10061",
+          "type": "pause",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "0d6f967a",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.9459459459459459
+        },
+        {
+          "incident_id": "9a9c2bc8",
+          "type": "stop",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "96239a80",
+          "type": "memory_leak",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "59010aee",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.6923076923076923
+        },
+        {
+          "incident_id": "d1d96106",
+          "type": "cpu",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9583333333333334
+        },
+        {
+          "incident_id": "4140516b",
+          "type": "pause",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8333333333333334
+        },
+        {
+          "incident_id": "dc57116f",
+          "type": "memory_leak",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.9459459459459459
+        },
+        {
+          "incident_id": "e1dbaa7e",
+          "type": "stop",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "a4558b43",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.6756756756756757
+        },
+        {
+          "incident_id": "0d219054",
+          "type": "memory_leak",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 25.0,
+          "part_lignes_alarmes": 0.7027027027027027
+        },
+        {
+          "incident_id": "6c560b34",
+          "type": "pause",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "2e2ab558",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.5945945945945946
+        },
+        {
+          "incident_id": "93757eb6",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.44
+        },
+        {
+          "incident_id": "7f6fc26d",
+          "type": "pause",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "db9103fa",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.972972972972973
+        },
+        {
+          "incident_id": "eab17225",
+          "type": "cpu",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.92
+        },
+        {
+          "incident_id": "19a1ebaa",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.5
+        },
+        {
+          "incident_id": "3f218240",
+          "type": "cpu",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 60.0,
+          "part_lignes_alarmes": 0.375
+        },
+        {
+          "incident_id": "8c6f5167",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.4
+        },
+        {
+          "incident_id": "6e48d85d",
+          "type": "cpu",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "c1d67c3f",
+          "type": "stop",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "d0a60e67",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 15.0,
+          "part_lignes_alarmes": 0.36
+        },
+        {
+          "incident_id": "0e7b9dab",
+          "type": "stop",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        },
+        {
+          "incident_id": "5af936cc",
+          "type": "pause",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8333333333333334
+        },
+        {
+          "incident_id": "d9ab5d40",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.12
+        },
+        {
+          "incident_id": "18b7a9e3",
+          "type": "cpu",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.7083333333333334
+        },
+        {
+          "incident_id": "769009b7",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 25.0,
+          "part_lignes_alarmes": 0.4230769230769231
+        },
+        {
+          "incident_id": "55a19b83",
+          "type": "stop",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.8461538461538461
+        }
+      ]
+    },
+    "random_forest": {
+      "parametres": {
+        "n_estimators": 300,
+        "min_samples_leaf": 1,
+        "class_weight": "balanced_subsample"
+      },
+      "seuil": 0.39199634336677797,
+      "lignes": {
+        "precision": 0.911190053285968,
+        "recall": 0.726628895184136,
+        "f1": 0.8085106382978723,
+        "fpr": 0.05040322580645161,
+        "pr_auc": 0.8963913055887888,
+        "roc_auc": 0.8914738588595449
+      },
+      "fausses_alarmes_par_heure": 6.532258064516129,
+      "heures_normales": 1.3777777777777778,
+      "par_type": {
+        "cpu": {
+          "recall_lignes": 0.8347107438016529,
+          "auc_vs_normal": 0.9254365502532658,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "pause": {
+          "recall_lignes": 0.9333333333333333,
+          "auc_vs_normal": 0.9692708333333334,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "stop": {
+          "recall_lignes": 0.9384615384615385,
+          "auc_vs_normal": 0.9623914392059554,
+          "incidents": 5,
+          "detectes": 5,
+          "delai_median_s": 5.0
+        },
+        "spike": {
+          "recall_lignes": 0.5373134328358209,
+          "auc_vs_normal": 0.7809816843203338,
+          "incidents": 8,
+          "detectes": 8,
+          "delai_median_s": 0.0
+        },
+        "memory_leak": {
+          "recall_lignes": 0.722007722007722,
+          "auc_vs_normal": 0.9255355586000749,
+          "incidents": 7,
+          "detectes": 7,
+          "delai_median_s": 5.0
+        }
+      },
+      "incidents": [
+        {
+          "incident_id": "31afb465",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.6
+        },
+        {
+          "incident_id": "9fc10061",
+          "type": "pause",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "0d6f967a",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.972972972972973
+        },
+        {
+          "incident_id": "9a9c2bc8",
+          "type": "stop",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "96239a80",
+          "type": "memory_leak",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "59010aee",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.7692307692307693
+        },
+        {
+          "incident_id": "d1d96106",
+          "type": "cpu",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "4140516b",
+          "type": "pause",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "dc57116f",
+          "type": "memory_leak",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.9459459459459459
+        },
+        {
+          "incident_id": "e1dbaa7e",
+          "type": "stop",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "a4558b43",
+          "type": "memory_leak",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.7297297297297297
+        },
+        {
+          "incident_id": "0d219054",
+          "type": "memory_leak",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.13513513513513514
+        },
+        {
+          "incident_id": "6c560b34",
+          "type": "pause",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "2e2ab558",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 10.0,
+          "part_lignes_alarmes": 0.5675675675675675
+        },
+        {
+          "incident_id": "93757eb6",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.52
+        },
+        {
+          "incident_id": "7f6fc26d",
+          "type": "pause",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "db9103fa",
+          "type": "memory_leak",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 37,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.7027027027027027
+        },
+        {
+          "incident_id": "eab17225",
+          "type": "cpu",
+          "service": "webui",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.96
+        },
+        {
+          "incident_id": "19a1ebaa",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.4583333333333333
+        },
+        {
+          "incident_id": "3f218240",
+          "type": "cpu",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 75.0,
+          "part_lignes_alarmes": 0.25
+        },
+        {
+          "incident_id": "8c6f5167",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.44
+        },
+        {
+          "incident_id": "6e48d85d",
+          "type": "cpu",
+          "service": "auth",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9583333333333334
+        },
+        {
+          "incident_id": "c1d67c3f",
+          "type": "stop",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "d0a60e67",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 0.48
+        },
+        {
+          "incident_id": "0e7b9dab",
+          "type": "stop",
+          "service": "persistence",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9230769230769231
+        },
+        {
+          "incident_id": "5af936cc",
+          "type": "pause",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 12,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.9166666666666666
+        },
+        {
+          "incident_id": "d9ab5d40",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 25,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.36
+        },
+        {
+          "incident_id": "18b7a9e3",
+          "type": "cpu",
+          "service": "image",
+          "campagne": "mixed",
+          "lignes": 24,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        },
+        {
+          "incident_id": "769009b7",
+          "type": "spike",
+          "service": "(global)",
+          "campagne": "mixed",
+          "lignes": 26,
+          "detecte": true,
+          "delai_s": 5.0,
+          "part_lignes_alarmes": 0.6538461538461539
+        },
+        {
+          "incident_id": "55a19b83",
+          "type": "stop",
+          "service": "recommender",
+          "campagne": "mixed",
+          "lignes": 13,
+          "detecte": true,
+          "delai_s": 0.0,
+          "part_lignes_alarmes": 1.0
+        }
+      ]
+    }
+  }
+}
