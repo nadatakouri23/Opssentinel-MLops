@@ -6,6 +6,8 @@ L'API ne reçoit aucune feature : elle lit les mesures dans Prometheus, calcule 
 l'entraînement (src/features, prouvé identique par les tests), puis applique le modèle `champion` du registre MLflow.
 Elle ne devine jamais : mesures manquantes ou Prometheus en panne = pas de score, avec la raison.
 """
+import logging
+import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -23,6 +25,8 @@ from src.ingestion.prometheus_queries import STEP
 from src.serving.model import LoadedModel, ModelError, load_from_registry
 from src.serving.settings import Settings
 
+log = logging.getLogger("opssentinel.api")
+NAN = float("nan")
 STATUTS = ("ok", "trou_de_mesure", "fenetre_invalide", "features_invalides", "prometheus_indisponible")
 
 
@@ -112,11 +116,49 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
     m_pred = Counter("opssentinel_predictions_total", "Prédictions demandées, par statut et mode.", ["statut", "mode"], registry=registry)
     m_dur = Histogram("opssentinel_predict_duration_seconds", "Durée d'une prédiction (lecture Prometheus + calcul).",
                       buckets=(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10), registry=registry)
-    m_score = Gauge("opssentinel_last_score", "Dernier score calculé en mode direct.", registry=registry)
-    m_alarm = Gauge("opssentinel_alarm", "1 si la dernière prédiction directe est en alarme, sinon 0.", registry=registry)
+    m_score = Gauge("opssentinel_last_score", "Dernier score calculé en mode direct (NaN : pas de score).", registry=registry)
+    m_alarm = Gauge("opssentinel_alarm", "1 si la dernière prédiction directe est en alarme, 0 sinon (NaN : pas de score).", registry=registry)
+    m_thr = Gauge("opssentinel_threshold", "Seuil du modèle chargé (NaN : aucun modèle).", registry=registry)
+    m_last = Gauge("opssentinel_last_prediction_timestamp_seconds", "Heure (secondes Unix) de la dernière prédiction directe.", registry=registry)
+    m_build = Gauge("opssentinel_build_info", "Version de l'image en service (valeur 1, sha du commit en étiquette).",
+                    ["image_sha"], registry=registry)
+    for g in (m_score, m_alarm, m_thr, m_last):
+        g.set(NAN)                       # « pas de donnée » tant qu'aucune prédiction n'a eu lieu
+    m_build.labels(settings.image_sha).set(1)
     m_http = Counter("opssentinel_http_requests_total", "Requêtes HTTP, par route et code.", ["route", "code"], registry=registry)
     m_info = Gauge("opssentinel_model_info", "Modèle chargé (valeur 1, informations en étiquettes).",
                    ["version", "alias", "algorithme"], registry=registry)
+
+    def record(result: Prediction, duration: float) -> None:
+        """Met à jour les métriques après une prédiction (appel à la demande ou prédicteur automatique)."""
+        m_dur.observe(duration)
+        m_pred.labels(result.statut, result.mode).inc()
+        if result.mode == "direct":
+            m_last.set(time.time())
+            ok = result.statut == "ok"
+            m_score.set(result.score if ok else NAN)
+            m_alarm.set((1 if result.alarme else 0) if ok else NAN)
+
+    def autopredict(stop: threading.Event) -> None:
+        """Une prédiction directe toutes les `autopredict_interval_s` secondes ; ne s'arrête jamais sur une erreur."""
+        interval = settings.autopredict_interval_s
+        next_run = time.monotonic()
+        while not stop.is_set():
+            t0 = time.perf_counter()
+            try:
+                if state.model is not None:
+                    record(predict(state.model, settings), time.perf_counter() - t0)
+            except Exception:  # noqa: BLE001 - le prédicteur doit survivre à tout
+                log.exception("prédiction automatique en échec")
+                m_pred.labels("erreur_interne", "direct").inc()
+                m_score.set(NAN)
+                m_alarm.set(NAN)
+            next_run += interval
+            now = time.monotonic()
+            if next_run < now:                   # prédiction plus longue que l'intervalle : pas de rattrapage en rafale
+                next_run = now
+            if stop.wait(next_run - now):
+                break
 
     @asynccontextmanager
     async def lifespan(app):
@@ -124,9 +166,19 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
             state.model = loader() if loader else load_from_registry(settings.tracking_uri, settings.model_name, settings.model_alias)
             state.error = ""
             m_info.labels(state.model.version, state.model.alias, state.model.algorithme).set(1)
+            m_thr.set(state.model.seuil)
         except ModelError as e:        # l'API démarre quand même : /health répond 503 et dit pourquoi
             state.model, state.error = None, str(e)
-        yield
+        stop, thread = threading.Event(), None
+        if settings.autopredict_interval_s > 0:
+            thread = threading.Thread(target=autopredict, args=(stop,), name="autopredict", daemon=True)
+            thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if thread:
+                thread.join(timeout=5)
 
     app = FastAPI(
         title="OpsSentinel",
@@ -191,15 +243,7 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
             return JSONResponse(status_code=422, content={"detail": "`at` est dans le futur."})
         t0 = time.perf_counter()
         result = predict(state.model, settings, at)
-        m_dur.observe(time.perf_counter() - t0)
-        m_pred.labels(result.statut, result.mode).inc()
-        if result.mode == "direct":
-            if result.statut == "ok":
-                m_score.set(result.score)
-                m_alarm.set(1 if result.alarme else 0)
-            else:
-                m_score.set(float("nan"))
-                m_alarm.set(float("nan"))
+        record(result, time.perf_counter() - t0)
         if result.statut == "prometheus_indisponible":
             response.status_code = 503
         return result

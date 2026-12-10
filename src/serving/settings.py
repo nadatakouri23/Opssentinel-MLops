@@ -11,3 +11,5 @@ class Settings(BaseSettings):
     model_alias: str = "champion"
     lag_s: int = 10              # décalage avant « maintenant » : les dernières mesures ne sont pas encore toutes arrivées
     timeout_s: float = 10.0      # délai maximal d'une requête vers Prometheus
+    autopredict_interval_s: float = 0.0   # > 0 : l'API prédit seule en mode direct à cet intervalle (15 s = une fois chaque ligne de 5 s)
+    image_sha: str = "dev"                # commit de l'image (argument de construction GIT_SHA, voir Dockerfile et CD)

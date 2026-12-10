@@ -54,6 +54,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}
             org.opencontainers.image.title=opssentinel-api
+          build-args: |
+            GIT_SHA=${{ env.SHA }}
           load: true
           push: false
           cache-from: type=gha

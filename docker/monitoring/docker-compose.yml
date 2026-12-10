@@ -55,6 +55,7 @@ services:
     container_name: opssentinel-api
     environment:
       OPSSENTINEL_PROMETHEUS_URL: http://prometheus:9090     # nom du service dans le réseau Docker
+      OPSSENTINEL_AUTOPREDICT_INTERVAL_S: "15"               # prédiction directe automatique toutes les 15 s (chaque ligne de 5 s évaluée une fois)
       # Registre MLflow : DagsHub par défaut. L'identifiant et le jeton viennent du fichier .env (ignoré par Git).
       OPSSENTINEL_TRACKING_URI: ${OPSSENTINEL_TRACKING_URI:-https://dagshub.com/nadatakouri23/Opssentinel-MLops.mlflow}
       MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:-}
