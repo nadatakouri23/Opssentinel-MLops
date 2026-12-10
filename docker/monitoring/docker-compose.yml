@@ -1,7 +1,8 @@
 # Pile de monitoring OpsSentinel : cAdvisor + Prometheus + Grafana.
 # Lancer depuis ce dossier :  docker compose up -d
 # Ports hôte : 8081 (cAdvisor), 9090 (Prometheus), 3001 (Grafana), 8000 (API OpsSentinel).
-# L'API a besoin de deploy/registry/ : lancer d'abord `python scripts/prepare_registry_for_docker.py` (voir README).
+# L'API charge son modèle depuis le registre MLflow de DagsHub : créer docker/monitoring/.env (modèle : .env.example, jamais commité).
+# Mode hors ligne (registre local) : ajouter -f docker-compose.registre-local.yml (voir README).
 # Réservés ailleurs : 8080 (TeaStore webui), 3307 (base TeaStore), 8090 (Locust),
 # 9646 (métriques Locust, voir locust/locust_prometheus.py), 3000 (Grafana local déjà présent).
 name: monitoring
@@ -55,10 +56,12 @@ services:
     container_name: opssentinel-api
     environment:
       OPSSENTINEL_PROMETHEUS_URL: http://prometheus:9090     # nom du service dans le réseau Docker
+      # Registre MLflow : DagsHub par défaut. L'identifiant et le jeton viennent du fichier .env (ignoré par Git).
+      OPSSENTINEL_TRACKING_URI: ${OPSSENTINEL_TRACKING_URI:-https://dagshub.com/nadatakouri23/Opssentinel-MLops.mlflow}
+      MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:-}
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_TRACKING_PASSWORD:-}
     ports:
       - "8000:8000"
-    volumes:
-      - ../../deploy/registry:/mlruns:ro   # copie du registre (créée par scripts/prepare_registry_for_docker.py), lecture seule
     depends_on:
       - prometheus
     restart: unless-stopped
