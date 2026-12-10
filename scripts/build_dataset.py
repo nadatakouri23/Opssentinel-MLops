@@ -41,6 +41,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.ingestion.schema import short_name as _short_name  # noqa: E402
+
 STEP = 5                     # secondes entre deux lignes (pas de l'export)
 AFTER_GAP_S = 60             # après un trou de mesure : plus longue fenêtre glissante (latence 1 min)
 PLAN_SLACK_S = 30            # tolérance sur la période normale planifiée (pas de variation de charge)
@@ -56,42 +59,13 @@ EXTERNAL_SPLIT = "test_externe"
 
 
 # Noms courts (option --short-names) : seuls les NOMS changent, jamais les valeurs ni les unités.
-MEASURE_NAMES = {
-    "cpu_cores": "cpu",                       # cœurs
-    "memory_working_set_bytes": "mem",        # octets
-    "net_rx_bytes_per_s": "net_in",           # octets/s
-    "net_tx_bytes_per_s": "net_out",          # octets/s
-    "locust_rps": "rps",                      # requêtes/s
-    "locust_errors_per_s": "err",             # erreurs/s
-    "locust_latency_p50_s": "lat50",          # secondes
-    "locust_latency_p95_s": "lat95",          # secondes
-}
-SERVICES = {"auth", "db", "image", "persistence", "recommender", "registry", "webui"}
-PAGE_NAMES = {
-    "/tools.descartes.teastore.webui/": "home",
-    "/tools.descartes.teastore.webui/login": "login_page",
-    "/loginAction [connexion]": "login",
-    "/tools.descartes.teastore.webui/loginAction?logout=": "logout",
-    "/tools.descartes.teastore.webui/profile": "profile",
-    "/category": "category",
-    "/product": "product",
-    "/cartAction [ajout panier]": "cart_add",
-    "/cartAction [achat]": "checkout",
-}
-
-
+# Source unique : src/ingestion/schema.py (aussi utilisée par le calcul en direct).
 def short_name(col: str) -> str:
     """Ancien nom -> nom court. Échoue si le nom n'est pas connu (jamais de renommage au hasard)."""
-    measure, _, what = col.partition("__")
-    if measure not in MEASURE_NAMES:
-        sys.exit(f"Mesure inconnue pour le renommage : {col}")
-    if measure.startswith("locust_"):
-        if what not in PAGE_NAMES:
-            sys.exit(f"Page inconnue pour le renommage : {col}")
-        return f"{MEASURE_NAMES[measure]}_{PAGE_NAMES[what]}"
-    if what not in SERVICES:
-        sys.exit(f"Service inconnu pour le renommage : {col}")
-    return f"{MEASURE_NAMES[measure]}_{what}"
+    try:
+        return _short_name(col)
+    except ValueError as e:
+        sys.exit(str(e))
 
 
 def log(msg=""):
