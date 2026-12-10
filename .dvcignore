@@ -1,0 +1,4 @@
+# Ne pas versionner avec DVC (reste sur le PC, ignoré par Git)
+data/raw/smd/
+data/processed/*_excel.csv
+data/processed/*_demo.csv

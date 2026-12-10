@@ -1,0 +1,5 @@
+[core]
+    remote = origin
+['remote "origin"']
+    url = https://dagshub.com/nadatakouri23/Opssentinel-MLops.dvc
+    auth = basic

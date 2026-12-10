@@ -7,3 +7,4 @@ pyyaml
 matplotlib
 scikit-learn
 mlflow
+dvc==3.67.1
