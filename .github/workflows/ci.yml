@@ -1,0 +1,59 @@
+# CI : à chaque push et à chaque pull request.
+# Deux jobs indépendants ; l'échec de l'un OU de l'autre fait échouer le CI (aucune étape n'a le droit d'échouer en silence).
+# Ce workflow n'utilise AUCUN secret : une pull request ne peut donc rien divulguer.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Un nouveau push sur la même branche annule le run précédent encore en cours.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests rapides
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Installer les dépendances
+        run: pip install -r requirements-dev.txt
+      # Les tests lents (rejeu complet de dataset_v2, besoin des données DVC) sont exclus : ils sont dans le pipeline ML.
+      - name: Tests rapides
+        run: python -m pytest -m "not slow" -q
+
+  docker:
+    name: Image Docker de l'API
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Construire l'image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api/Dockerfile
+          tags: opssentinel-api:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Démarrer l'image et vérifier ses réponses
+        run: python scripts/smoke_test_api_image.py opssentinel-api:ci

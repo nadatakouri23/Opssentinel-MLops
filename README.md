@@ -325,6 +325,28 @@ git push -u origin feature/OPS-2-ingestion-smd
 # puis ouvrir une Pull Request vers main
 ```
 
+**Intégration continue (GitHub Actions, `.github/workflows/ci.yml`)** : à chaque push et à chaque pull request,
+deux jobs indépendants tournent, et l'échec de l'un d'eux bloque le CI.
+
+| Job | Ce qu'il vérifie |
+|---|---|
+| *Tests rapides* | `pip install -r requirements-dev.txt` puis `pytest -m "not slow"` (aucune donnée ni modèle nécessaire) |
+| *Image Docker de l'API* | L'image `docker/api/Dockerfile` se construit, démarre, répond sur `/live`, tourne en non-root (`scripts/smoke_test_api_image.py`) |
+
+Le CI n'utilise aucun secret. Les tests lents (rejeu complet de `dataset_v2`) ne tournent pas dans le CI : ils ont besoin
+des données DVC et sont prévus dans le pipeline ML. Pour exécuter les mêmes vérifications en local :
+
+```bash
+python -m pytest -m "not slow"
+docker build -f docker/api/Dockerfile -t opssentinel-api:ci .
+python scripts/smoke_test_api_image.py opssentinel-api:ci
+```
+
+**Rendre le CI obligatoire avant la fusion** : *Settings → Rules → Rulesets → New branch ruleset* sur `main`, cocher
+*Require a pull request before merging* et *Require status checks to pass* (choisir *Tests rapides* et *Image Docker de
+l'API*, visibles après un premier run), puis *Block force pushes*. Laisser la liste « Bypass » vide pour que la règle
+s'applique aussi au propriétaire du dépôt.
+
 ---
 
 ## 8. Feuille de route
