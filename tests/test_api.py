@@ -162,6 +162,7 @@ def test_live_health_model(world):
         h = c.get("/health")
         assert h.status_code == 200 and h.json()["modele_charge"] and h.json()["modele"]["version"] == "7"
         m = c.get("/model").json()
+        assert m["registre"] == Settings().tracking_uri                        # sqlite par défaut : rien à masquer
         assert m["alias"] == "champion" and m["seuil"] == 0.0 and m["alarme_k_lignes"] == K and m["lien"]["git_commit"] == "abc"
 
 
@@ -190,6 +191,13 @@ def test_racine_redirige_vers_swagger(world):
         r = c.get("/", follow_redirects=False)
         assert r.status_code in (302, 307) and r.headers["location"] == "/docs"
         assert c.get("/").status_code == 200                           # en suivant la redirection : la page Swagger
+
+
+def test_adresse_du_registre_sans_identifiants():
+    from src.serving.app import public_uri
+    assert public_uri("https://dagshub.com/u/r.mlflow") == "https://dagshub.com/u/r.mlflow"
+    assert public_uri("https://nom:jeton@dagshub.com:8443/u/r.mlflow?x=1") == "https://dagshub.com:8443/u/r.mlflow"
+    assert public_uri("sqlite:////mlruns/mlflow.db") == "sqlite:////mlruns/mlflow.db"
 
 
 def test_configuration_incompatible_refusee():

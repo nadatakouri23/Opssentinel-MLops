@@ -17,3 +17,5 @@ docker
 *.csv
 *.md
 requirements-dev.txt
+.env
+**/.env

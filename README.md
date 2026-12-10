@@ -280,27 +280,47 @@ L'API (`src/serving/`) lit Prometheus, calcule les features avec le même code q
 modèle `champion` du registre MLflow. Routes : `/predict` (et `/predict?at=<epoch>` pour un instant passé),
 `/live`, `/health`, `/model`, `/metrics`, et `/docs` (Swagger, avec une description de chaque route).
 
+**Le modèle vient du registre MLflow de DagsHub** (`https://dagshub.com/nadatakouri23/Opssentinel-MLops.mlflow`,
+modèle `opssentinel-anomaly-detector`, alias `champion`). L'API le télécharge au démarrage ; il faut donc internet et un
+jeton DagsHub.
+
 **Procédure** (dans cet ordre)
 
 ```bash
-# 1. Préparer la copie du registre pour Docker (obligatoire, voir ci-dessous)
-python scripts/prepare_registry_for_docker.py
+# 1. Créer docker/monitoring/.env à partir du modèle, puis y écrire SOI-MÊME le jeton (fichier ignoré par Git)
+cp docker/monitoring/.env.example docker/monitoring/.env
 # 2. Lancer la pile de monitoring avec l'API (construit l'image la première fois)
 docker compose -f docker/monitoring/docker-compose.yml up -d --build api
 # 3. Vérifier (le modèle met environ une minute à se charger)
 curl http://localhost:8000/health
 ```
 
-> **Pourquoi l'étape 1 ?** Le registre `mlruns/mlflow.db` mémorise l'emplacement des modèles avec des chemins
+> Le jeton ne doit jamais être commité ni collé dans une discussion. Utiliser de préférence un **jeton DagsHub dédié
+> au déploiement** (DagsHub > Settings > Tokens), qu'on peut révoquer séparément. Sans jeton valide, l'API démarre quand
+> même : `/health` répond 503 et `erreur` donne la raison.
+
+**Mode hors ligne (sans internet ni jeton)** : l'API lit une copie locale du registre.
+
+```bash
+python scripts/prepare_registry_for_docker.py            # copie corrigée de mlruns/ dans deploy/registry/
+cd docker/monitoring
+docker compose -f docker-compose.yml -f docker-compose.registre-local.yml up -d --no-deps api
+```
+
+> **Pourquoi cette copie ?** Le registre local `mlruns/mlflow.db` mémorise l'emplacement des modèles avec des chemins
 > Windows absolus (`C:/Dev/...`), inutilisables dans un conteneur Linux. Le script ne modifie jamais `mlruns/` : il
-> écrit une **copie corrigée** dans `deploy/registry/`, montée en lecture seule sur `/mlruns` dans le conteneur.
-> `deploy/` est ignoré par Git (comme `mlruns/`) : il faut donc relancer le script après avoir cloné le dépôt et
-> après chaque nouvel enregistrement de modèle (`--refresh` pour remplacer une copie existante).
+> écrit une copie corrigée dans `deploy/registry/` (ignoré par Git, à refaire après chaque nouvel enregistrement,
+> `--refresh` pour remplacer une copie existante), montée en lecture seule sur `/mlruns`.
+
+**Copier le registre local vers DagsHub** (une seule fois, déjà fait pour les versions 1 et 2) :
+`python scripts/migrate_registry_to_dagshub.py` (copie sans réentraîner, puis contrôle des scores, refuse les doublons ;
+`--dry-run` et `--verify-only` disponibles). `python scripts/check_dagshub_mlflow.py` teste la compatibilité du serveur.
 
 | Variable d'environnement | Rôle | Valeur dans Docker |
 |---|---|---|
 | `OPSSENTINEL_PROMETHEUS_URL` | Adresse de Prometheus | `http://prometheus:9090` |
-| `OPSSENTINEL_TRACKING_URI` | Registre MLflow | `sqlite:////mlruns/mlflow.db` |
+| `OPSSENTINEL_TRACKING_URI` | Registre MLflow | DagsHub (par défaut) ; `sqlite:////mlruns/mlflow.db` en mode hors ligne |
+| `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` | Identifiant et jeton DagsHub | lus dans `docker/monitoring/.env` |
 | `OPSSENTINEL_MODEL_ALIAS` | Modèle utilisé | `champion` (par défaut) |
 
 L'image (`docker/api/Dockerfile`) est construite en deux étapes, n'installe que `requirements.txt` (les outils de

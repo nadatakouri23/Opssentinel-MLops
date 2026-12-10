@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Callable, Optional
 import urllib.request
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -83,6 +84,15 @@ def predict(model: LoadedModel, settings: Settings, at: Optional[int] = None, no
     flags = scores >= model.seuil
     return Prediction(**base, statut="ok", score=float(scores[-1]), seuil=model.seuil, anomalie=bool(flags[-1]),
                       alarme=bool(flags.all()), scores_recents=[float(s) for s in scores], series_inconnues=unknown)
+
+
+def public_uri(uri: str) -> str:
+    """L'adresse du registre SANS identifiant ni jeton éventuellement placés dans l'URL (jamais exposés par l'API)."""
+    parts = urlsplit(uri)
+    if not parts.hostname:                      # sqlite:///..., file:... : pas d'identifiant possible
+        return uri
+    host = parts.hostname + (f":{parts.port}" if parts.port else "")
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
 def prometheus_ready(url: str, timeout: float = 2.0) -> bool:
@@ -160,9 +170,10 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
         m = state.model
         if m is None:
             return JSONResponse(status_code=503, content={"statut": "modele_absent", "erreur": state.error})
-        keep = ("git_commit", "git_dirty", "dvc_data_raw_md5", "dvc_data_processed_md5", "dataset", "dataset_sha256", "val_pr_auc")
+        keep = ("git_commit", "git_dirty", "dvc_data_raw_md5", "dvc_data_processed_md5", "dataset", "dataset_sha256", "val_pr_auc",
+                "migre_depuis")
         return {"nom": settings.model_name, "version": m.version, "alias": m.alias, "algorithme": m.algorithme,
-                "seuil": m.seuil, "score": m.score_kind, "alarme_k_lignes": m.k_alarme, "n_features": len(m.features),
+                "registre": public_uri(settings.tracking_uri), "seuil": m.seuil, "score": m.score_kind, "alarme_k_lignes": m.k_alarme, "n_features": len(m.features),
                 "lien": {k: m.tags[k] for k in keep if k in m.tags}}
 
     @app.get("/predict", response_model=Prediction, summary="Score d'anomalie à un instant",
