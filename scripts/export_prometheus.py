@@ -26,42 +26,18 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.ingestion.prometheus_queries import LAT, METRICS, RATE, SEL, STEP, SVC  # noqa: E402,F401
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 DEFAULT_URL = "http://localhost:9090"
 DEFAULT_CAMPAIGNS_DIR = Path("data/raw/campaigns")
-STEP = 5  # secondes : pas de l'export = intervalle de scrape de Prometheus
 CHUNK_POINTS = 8000  # points par requête (Prometheus refuse au-delà de 11 000 par série)
 MIN_GAP_STEPS = 3  # un trou est signalé à partir de 3 pas (15 s)
 
-SVC = "container_label_com_docker_compose_service"
-SEL = f'container_label_com_docker_compose_project="teastore",{SVC}!=""'
-RATE = "30s"  # fenêtre des rate() : 6 scrapes, comme le tableau de bord Grafana
-LAT = "1m"  # fenêtre des latences : comme le tableau de bord Grafana
-
-# nom, requête PromQL, étiquette qui devient le suffixe de colonne, sélecteur brut (pour compter), description
-METRICS = [
-    ("cpu_cores", f"sum by ({SVC}) (rate(container_cpu_usage_seconds_total{{{SEL}}}[{RATE}]))",
-     SVC, f"container_cpu_usage_seconds_total{{{SEL}}}", "CPU utilisé par service (1 = 1 coeur)"),
-    # last_over_time(...[10s]) : seulement les vraies mesures des 10 dernières secondes. Sans cela,
-    # Prometheus recopie la dernière valeur jusqu'à 5 min quand un conteneur est arrêté (cAdvisor
-    # envoie ses propres horodatages, donc pas de marqueur d'obsolescence) : fausse mesure.
-    ("memory_working_set_bytes", f"sum by ({SVC}) (last_over_time(container_memory_working_set_bytes{{{SEL}}}[10s]))",
-     SVC, f"container_memory_working_set_bytes{{{SEL}}}", "Mémoire (working set) par service, en octets (mesures réelles seulement, pas de recopie)"),
-    ("net_rx_bytes_per_s", f"sum by ({SVC}) (rate(container_network_receive_bytes_total{{{SEL}}}[{RATE}]))",
-     SVC, f"container_network_receive_bytes_total{{{SEL}}}", "Réseau reçu par service, octets/s"),
-    ("net_tx_bytes_per_s", f"sum by ({SVC}) (rate(container_network_transmit_bytes_total{{{SEL}}}[{RATE}]))",
-     SVC, f"container_network_transmit_bytes_total{{{SEL}}}", "Réseau émis par service, octets/s"),
-    ("locust_rps", f"sum by (name) (rate(locust_requests_total[{RATE}]))",
-     "name", "locust_requests_total", "Débit Locust par type de requête, requêtes/s (succès + erreurs)"),
-    ("locust_errors_per_s", f'sum by (name) (rate(locust_requests_total{{status="error"}}[{RATE}]))',
-     "name", 'locust_requests_total{status="error"}', "Erreurs Locust par type de requête, erreurs/s"),
-    ("locust_latency_p50_s", f"histogram_quantile(0.5, sum by (le, name) (rate(locust_request_duration_seconds_bucket[{LAT}])))",
-     "name", "locust_request_duration_seconds_bucket", "Latence médiane Locust par type de requête, secondes"),
-    ("locust_latency_p95_s", f"histogram_quantile(0.95, sum by (le, name) (rate(locust_request_duration_seconds_bucket[{LAT}])))",
-     "name", "locust_request_duration_seconds_bucket", "Latence p95 Locust par type de requête, secondes"),
-]
+# Requêtes PromQL : source unique dans src/ingestion/prometheus_queries.py (aussi utilisée par le calcul en direct).
 USERS_COLUMN = "locust_users_target"
 USERS_NOTE = (
     "Le nombre d'utilisateurs Locust n'existe PAS dans Prometheus (le plugin n'expose que les "
