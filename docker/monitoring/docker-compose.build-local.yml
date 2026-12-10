@@ -1,0 +1,10 @@
+# Construire l'image de l'API sur cette machine au lieu de la télécharger depuis GHCR (travail sur le Dockerfile,
+# ou avant la première publication). À lancer depuis docker/monitoring/ :
+#   docker compose -f docker-compose.yml -f docker-compose.build-local.yml up -d --build --no-deps api
+# L'image locale s'appelle opssentinel-api:local : elle ne remplace pas l'image téléchargée (ghcr.io/...).
+services:
+  api:
+    build:
+      context: ../..                       # racine du dépôt (le Dockerfile copie src/ et requirements.txt)
+      dockerfile: docker/api/Dockerfile
+    image: opssentinel-api:local
