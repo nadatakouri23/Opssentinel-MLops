@@ -86,10 +86,10 @@ def fetch_raw_window(base_url: str, end_epoch: int, rows: int = WINDOW_ROWS, tim
 
 
 # ----------------------------------------------------------------------------- règles et calcul
-def window_problem(window: pd.DataFrame) -> str | None:
+def window_problem(window: pd.DataFrame, rows: int = WINDOW_ROWS) -> str | None:
     """None si la fenêtre est exploitable ; sinon la raison (même règle que le dataset : pas de trou de mesure)."""
-    if len(window) != WINDOW_ROWS:
-        return f"{len(window)} lignes au lieu de {WINDOW_ROWS}"
+    if len(window) != rows:
+        return f"{len(window)} lignes au lieu de {rows}"
     if not (np.diff(window["epoch"].to_numpy()) == STEP).all():
         return "lignes non contiguës (pas de 5 s)"
     if window[INFRA_COLUMNS].isna().all(axis=1).any():
@@ -108,6 +108,23 @@ def window_features(window: pd.DataFrame) -> pd.Series:
     X, eligible = build_features(w)
     assert eligible[-1], "la dernière ligne doit avoir assez d'historique"
     return X.iloc[-1]
+
+
+def recent_features(window: pd.DataFrame, n: int) -> pd.DataFrame:
+    """Les features des `n` DERNIÈRES lignes d'une fenêtre de `WINDOW_ROWS + n - 1` lignes (un seul calcul).
+
+    Chaque feature ne dépend que de sa ligne et des 12 précédentes : la ligne i d'une fenêtre plus longue a exactement
+    les mêmes features que la dernière ligne de sa propre fenêtre de 13 lignes (vérifié par les tests).
+    Sert à l'alarme (n lignes consécutives au-dessus du seuil).
+    """
+    rows = WINDOW_ROWS + n - 1
+    problem = window_problem(window, rows)
+    if problem:
+        raise ValueError(problem)
+    w = window.reset_index(drop=True).assign(segment_id=0)
+    X, eligible = build_features(w)
+    assert eligible[-n:].all(), "les n dernières lignes doivent avoir assez d'historique"
+    return X.iloc[-n:]
 
 
 def compute_features(base_url: str, kept: list, end_epoch: int | None = None, lag: int = DEFAULT_LAG_S,
