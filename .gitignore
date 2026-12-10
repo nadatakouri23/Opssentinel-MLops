@@ -7,3 +7,6 @@ mlruns/
 data/raw/*
 data/processed/*
 !data/**/.gitkeep
+
+# Copie du registre MLflow pour Docker (générée par scripts/prepare_registry_for_docker.py)
+deploy/
