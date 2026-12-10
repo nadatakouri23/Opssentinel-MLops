@@ -21,6 +21,7 @@
 5. [Structure du repository](#5-structure-du-repository)
 6. [Démarrage rapide](#6-démarrage-rapide)
    - [Monitoring](#6-bis-monitoring)
+   - [API dans Docker](#6-ter-api-dans-docker)
 7. [Workflow Git](#7-workflow-git)
 8. [Feuille de route](#8-feuille-de-route)
 9. [Équipe](#9-équipe)
@@ -214,7 +215,7 @@ ultérieur, et détection en direct). Rien n'est encore exporté ni entraîné �
 
 | Fichier | Rôle |
 |---|---|
-| `docker/monitoring/docker-compose.yml` | Lance cAdvisor, Prometheus, Grafana |
+| `docker/monitoring/docker-compose.yml` | Lance cAdvisor, Prometheus, Grafana et l'API OpsSentinel (voir 6 ter) |
 | `docker/monitoring/prometheus/prometheus.yml` | Liste des cibles à interroger, intervalle 5 s |
 | `docker/monitoring/locust/locust_prometheus.py` | Plugin Locust (métriques sur le port 9646) |
 | `docker/monitoring/grafana/provisioning/` | Déclare la source Prometheus et le dossier des tableaux de bord |
@@ -257,6 +258,7 @@ locust -f docker/teastore/locust/locustfile.py,docker/monitoring/locust/locust_p
 | cAdvisor | http://localhost:8081 | 8081 |
 | Prometheus | http://localhost:9090 | 9090 |
 | Grafana | http://localhost:3001 (admin / admin) | 3001 |
+| API OpsSentinel (Swagger : `/docs`) | http://localhost:8000 | 8000 |
 
 > Grafana est sur **3001** et non 3000 : un Grafana local occupait déjà 3000 sur la machine.
 
@@ -269,6 +271,43 @@ sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_se
 sum by (name) (rate(locust_requests_total[30s]))        # requêtes/s par type (Locust lancé)
 histogram_quantile(0.95, sum by (le, name) (rate(locust_request_duration_seconds_bucket[1m])))
 ```
+
+---
+
+## 6 ter. API dans Docker
+
+L'API (`src/serving/`) lit Prometheus, calcule les features avec le même code que l'entraînement et applique le
+modèle `champion` du registre MLflow. Routes : `/predict` (et `/predict?at=<epoch>` pour un instant passé),
+`/live`, `/health`, `/model`, `/metrics`, et `/docs` (Swagger, avec une description de chaque route).
+
+**Procédure** (dans cet ordre)
+
+```bash
+# 1. Préparer la copie du registre pour Docker (obligatoire, voir ci-dessous)
+python scripts/prepare_registry_for_docker.py
+# 2. Lancer la pile de monitoring avec l'API (construit l'image la première fois)
+docker compose -f docker/monitoring/docker-compose.yml up -d --build api
+# 3. Vérifier (le modèle met environ une minute à se charger)
+curl http://localhost:8000/health
+```
+
+> **Pourquoi l'étape 1 ?** Le registre `mlruns/mlflow.db` mémorise l'emplacement des modèles avec des chemins
+> Windows absolus (`C:/Dev/...`), inutilisables dans un conteneur Linux. Le script ne modifie jamais `mlruns/` : il
+> écrit une **copie corrigée** dans `deploy/registry/`, montée en lecture seule sur `/mlruns` dans le conteneur.
+> `deploy/` est ignoré par Git (comme `mlruns/`) : il faut donc relancer le script après avoir cloné le dépôt et
+> après chaque nouvel enregistrement de modèle (`--refresh` pour remplacer une copie existante).
+
+| Variable d'environnement | Rôle | Valeur dans Docker |
+|---|---|---|
+| `OPSSENTINEL_PROMETHEUS_URL` | Adresse de Prometheus | `http://prometheus:9090` |
+| `OPSSENTINEL_TRACKING_URI` | Registre MLflow | `sqlite:////mlruns/mlflow.db` |
+| `OPSSENTINEL_MODEL_ALIAS` | Modèle utilisé | `champion` (par défaut) |
+
+L'image (`docker/api/Dockerfile`) est construite en deux étapes, n'installe que `requirements.txt` (les outils de
+développement sont dans `requirements-dev.txt`), tourne avec un utilisateur sans privilèges et déclare un
+`HEALTHCHECK` sur `/health`. Prometheus collecte `/metrics` de l'API (cible `opssentinel-api`).
+
+> Ne jamais lancer `docker compose down -v` : cela supprimerait les données de Prometheus (15 jours de mesures).
 
 ---
 

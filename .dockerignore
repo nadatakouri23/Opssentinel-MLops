@@ -1,0 +1,19 @@
+# Exclu de l envoi à Docker (contexte de construction = racine du dépôt) : seuls requirements.txt et src/ servent.
+.git
+.github
+.dvc
+.venv
+data
+mlruns
+deploy
+notebooks
+docs
+scripts
+tests
+configs
+docker
+**/__pycache__
+*.pyc
+*.csv
+*.md
+requirements-dev.txt

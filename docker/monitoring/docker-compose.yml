@@ -1,6 +1,7 @@
 # Pile de monitoring OpsSentinel : cAdvisor + Prometheus + Grafana.
 # Lancer depuis ce dossier :  docker compose up -d
-# Ports hôte : 8081 (cAdvisor), 9090 (Prometheus), 3001 (Grafana).
+# Ports hôte : 8081 (cAdvisor), 9090 (Prometheus), 3001 (Grafana), 8000 (API OpsSentinel).
+# L'API a besoin de deploy/registry/ : lancer d'abord `python scripts/prepare_registry_for_docker.py` (voir README).
 # Réservés ailleurs : 8080 (TeaStore webui), 3307 (base TeaStore), 8090 (Locust),
 # 9646 (métriques Locust, voir locust/locust_prometheus.py), 3000 (Grafana local déjà présent).
 name: monitoring
@@ -43,6 +44,23 @@ services:
       - "host.docker.internal:host-gateway"   # pour joindre Locust qui tourne sur Windows
     depends_on:
       - cadvisor
+    restart: unless-stopped
+
+  # API OpsSentinel : lit Prometheus, calcule les features, applique le modèle champion du registre MLflow.
+  api:
+    build:
+      context: ../..                       # racine du dépôt (le Dockerfile copie src/ et requirements.txt)
+      dockerfile: docker/api/Dockerfile
+    image: opssentinel-api:dev
+    container_name: opssentinel-api
+    environment:
+      OPSSENTINEL_PROMETHEUS_URL: http://prometheus:9090     # nom du service dans le réseau Docker
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../deploy/registry:/mlruns:ro   # copie du registre (créée par scripts/prepare_registry_for_docker.py), lecture seule
+    depends_on:
+      - prometheus
     restart: unless-stopped
 
   grafana:
