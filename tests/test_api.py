@@ -185,6 +185,13 @@ def test_swagger_disponible_et_chaque_route_decrite(world):
             assert op.get("summary") and op.get("description"), f"route {path} sans description"
 
 
+def test_racine_redirige_vers_swagger(world):
+    with make_client(world) as c:
+        r = c.get("/", follow_redirects=False)
+        assert r.status_code in (302, 307) and r.headers["location"] == "/docs"
+        assert c.get("/").status_code == 200                           # en suivant la redirection : la page Swagger
+
+
 def test_configuration_incompatible_refusee():
     good = {"features": ["dev_cpu_db"], "seuil": 0.0, "score": "decision_function", "alarme_k_lignes": 3}
     with pytest.raises(ModelError, match="incomplète"):

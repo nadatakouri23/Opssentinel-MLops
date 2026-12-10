@@ -13,7 +13,7 @@ from typing import Callable, Optional
 import urllib.request
 
 from fastapi import FastAPI, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
@@ -131,6 +131,11 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
         route = request.scope.get("route")
         m_http.labels(getattr(route, "path", request.url.path), str(response.status_code)).inc()
         return response
+
+    @app.get("/", include_in_schema=False)
+    def racine():
+        """La page d'accueil renvoie vers la documentation interactive (Swagger)."""
+        return RedirectResponse(url="/docs")
 
     @app.get("/live", summary="Le processus tourne-t-il ?",
              description="Répond toujours 200 tant que l'API est en vie, même sans modèle ni Prometheus.")
