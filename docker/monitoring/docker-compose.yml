@@ -49,10 +49,9 @@ services:
 
   # API OpsSentinel : lit Prometheus, calcule les features, applique le modèle champion du registre MLflow.
   api:
-    build:
-      context: ../..                       # racine du dépôt (le Dockerfile copie src/ et requirements.txt)
-      dockerfile: docker/api/Dockerfile
-    image: opssentinel-api:dev
+    # Image publiée par le CD (.github/workflows/cd.yml). Étiquette : latest, ou le sha complet d'un commit (rollback).
+    # Pour construire l'image localement : ajouter -f docker-compose.build-local.yml (voir README).
+    image: ghcr.io/nadatakouri23/opssentinel-api:${OPSSENTINEL_API_TAG:-latest}
     container_name: opssentinel-api
     environment:
       OPSSENTINEL_PROMETHEUS_URL: http://prometheus:9090     # nom du service dans le réseau Docker

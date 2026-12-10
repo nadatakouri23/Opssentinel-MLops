@@ -1,0 +1,97 @@
+# CD : publier l'image de l'API sur GHCR après chaque CI réussi sur main.
+#
+# Déclenchement : à la FIN du workflow « CI ». Un push sur main lance le CI ; ce workflow ne fait rien
+# sauf si ce CI s'est terminé en succès, pour un push sur main de ce dépôt (pas un fork).
+# Le commit publié est EXACTEMENT celui que le CI a validé (head_sha), pas « le dernier de main ».
+#
+# Aucun secret du projet : le jeton DagsHub n'est ni dans ce workflow ni dans l'image (il reste dans le .env
+# local au lancement). Seul GITHUB_TOKEN, fourni automatiquement par GitHub pour ce run, sert à publier.
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+# Une seule publication à la fois, dans l'ordre d'arrivée (on n'interrompt jamais une publication en cours).
+concurrency:
+  group: cd-publication
+  cancel-in-progress: false
+
+# Droits minimaux : lire le code, publier un paquet. Rien d'autre.
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/nadatakouri23/opssentinel-api
+
+jobs:
+  publier:
+    name: Publier l'image sur GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Construire l'image (sans la publier)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api/Dockerfile
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+            org.opencontainers.image.title=opssentinel-api
+          load: true
+          push: false
+          cache-from: type=gha
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # On ne publie jamais une image qui ne démarre pas (ni une image contenant un secret).
+      - name: Tester l'image avant publication
+        run: python scripts/smoke_test_api_image.py "$IMAGE:$SHA"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # `latest` seulement si ce commit est ENCORE la pointe de main (sinon un build plus ancien écraserait un plus récent).
+      - name: Choisir les étiquettes
+        id: etiquettes
+        run: |
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" = "$SHA" ]; then
+            echo "latest=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "latest=non" >> "$GITHUB_OUTPUT"
+            echo "::notice::main a avancé (pointe : $tip). Étiquette latest non déplacée pour $SHA."
+          fi
+      - name: Publier l'image testée
+        run: |
+          docker push "$IMAGE:$SHA"
+          if [ "${{ steps.etiquettes.outputs.latest }}" = "oui" ]; then
+            docker tag "$IMAGE:$SHA" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+      - name: Résumé (empreinte immuable de l'image)
+        run: |
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$SHA")"
+          {
+            echo "### Image publiée"
+            echo "- Étiquette : \`$SHA\`"
+            echo "- latest déplacée : ${{ steps.etiquettes.outputs.latest }}"
+            echo "- Empreinte (immuable) : \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"

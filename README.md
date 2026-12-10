@@ -289,8 +289,8 @@ jeton DagsHub.
 ```bash
 # 1. Créer docker/monitoring/.env à partir du modèle, puis y écrire SOI-MÊME le jeton (fichier ignoré par Git)
 cp docker/monitoring/.env.example docker/monitoring/.env
-# 2. Lancer la pile de monitoring avec l'API (construit l'image la première fois)
-docker compose -f docker/monitoring/docker-compose.yml up -d --build api
+# 2. Lancer la pile de monitoring avec l'API (l'image est téléchargée depuis GHCR)
+docker compose -f docker/monitoring/docker-compose.yml up -d
 # 3. Vérifier (le modèle met environ une minute à se charger)
 curl http://localhost:8000/health
 ```
@@ -298,6 +298,49 @@ curl http://localhost:8000/health
 > Le jeton ne doit jamais être commité ni collé dans une discussion. Utiliser de préférence un **jeton DagsHub dédié
 > au déploiement** (DagsHub > Settings > Tokens), qu'on peut révoquer séparément. Sans jeton valide, l'API démarre quand
 > même : `/health` répond 503 et `erreur` donne la raison.
+
+**Image de l'API (GHCR) : mise à jour et retour arrière**
+
+> Tant que le CD n'a rien publié (avant la première fusion dans `main` après sa mise en place), `docker compose pull`
+> échoue : utiliser la construction locale décrite plus bas.
+
+À chaque fusion dans `main` dont le CI est réussi, le workflow `.github/workflows/cd.yml` construit l'image, la teste
+(démarrage, utilisateur non-root, aucun secret dedans) puis la publie, **publique**, sur
+`ghcr.io/nadatakouri23/opssentinel-api` avec deux étiquettes : le **sha complet du commit** (une par version, jamais
+réutilisée) et `latest` (le dernier commit de `main`). L'empreinte `sha256:...` de chaque image est dans le résumé du run
+(onglet *Actions*). L'image ne contient aucun jeton : le jeton DagsHub reste dans `docker/monitoring/.env`.
+
+```bash
+# Mettre à jour l'API locale avec la dernière image publiée
+docker compose -f docker/monitoring/docker-compose.yml pull api
+docker compose -f docker/monitoring/docker-compose.yml up -d --no-deps api
+```
+
+**Revenir à une version précédente (rollback)** : choisir le commit voulu, puis imposer son étiquette.
+
+```bash
+git log --oneline                       # repérer le commit voulu (7 premiers caractères)
+git rev-parse <les 7 caractères>        # sha complet = étiquette de l'image
+# écrire dans docker/monitoring/.env (ce n'est pas un secret) :   OPSSENTINEL_API_TAG=<sha complet>
+docker compose -f docker/monitoring/docker-compose.yml pull api
+docker compose -f docker/monitoring/docker-compose.yml up -d --no-deps api
+# pour revenir à la dernière version : supprimer cette ligne du .env (ou mettre latest), puis pull + up -d
+```
+
+> **Deux retours arrière distincts.** L'étiquette de l'image ramène le **code de l'API** à une version précédente ;
+> elle ne change rien au **modèle**, qui vient du registre DagsHub : pour revenir à un modèle précédent, déplacer l'alias
+> `champion` vers l'ancienne version du modèle sur DagsHub. Les deux se font indépendamment.
+
+> Une étiquette de sha n'est jamais republiée par le CD, mais GHCR n'empêche pas techniquement de la réécrire :
+> l'empreinte `sha256:...` du résumé du run est l'identifiant réellement immuable
+> (`docker pull ghcr.io/nadatakouri23/opssentinel-api@sha256:...`).
+
+**Construire l'image localement** (travail sur le Dockerfile, ou avant la première publication) :
+
+```bash
+cd docker/monitoring
+docker compose -f docker-compose.yml -f docker-compose.build-local.yml up -d --build --no-deps api
+```
 
 **Mode hors ligne (sans internet ni jeton)** : l'API lit une copie locale du registre.
 
@@ -353,7 +396,7 @@ deux jobs indépendants tournent, et l'échec de l'un d'eux bloque le CI.
 | *Tests rapides* | `pip install -r requirements-dev.txt` puis `pytest -m "not slow"` (aucune donnée ni modèle nécessaire) |
 | *Image Docker de l'API* | L'image `docker/api/Dockerfile` se construit, démarre, répond sur `/live`, tourne en non-root (`scripts/smoke_test_api_image.py`) |
 
-Le CI n'utilise aucun secret. Les tests lents (rejeu complet de `dataset_v2`) ne tournent pas dans le CI : ils ont besoin
+Après un CI réussi sur `main`, le **CD** (`.github/workflows/cd.yml`) publie l'image de l'API sur GHCR (voir 6 ter). Le CI n'utilise aucun secret. Les tests lents (rejeu complet de `dataset_v2`) ne tournent pas dans le CI : ils ont besoin
 des données DVC et sont prévus dans le pipeline ML. Pour exécuter les mêmes vérifications en local :
 
 ```bash
