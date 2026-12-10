@@ -372,6 +372,35 @@ développement sont dans `requirements-dev.txt`), tourne avec un utilisateur san
 
 > Ne jamais lancer `docker compose down -v` : cela supprimerait les données de Prometheus (15 jours de mesures).
 
+### Monitoring du modèle (Grafana)
+
+Tableau de bord **« OpsSentinel - Modèle »** (http://localhost:3001/d/opssentinel-modele, fichier
+`docker/monitoring/grafana/dashboards/opssentinel-modele.json`, chargé automatiquement) : API en ligne, alarme, score actuel
+et seuil, modèle en service (version, alias, algorithme), image en service (commit), âge de la dernière prédiction, score
+et seuil dans le temps, alarme dans le temps, prédictions par statut (**ok**, **trou de mesure**, **erreur**), durée d'une
+prédiction (médiane et 95e percentile) et requêtes HTTP par code.
+
+L'API calcule seule une prédiction directe **toutes les 15 secondes** (`OPSSENTINEL_AUTOPREDICT_INTERVAL_S`, désactivé par
+défaut, activé à 15 dans le compose) : sans cela, aucune métrique de score n'est produite. 15 s = trois lignes de 5 s, donc
+chaque ligne est évaluée exactement une fois. Quand TeaStore et Locust sont arrêtés, toutes les prédictions sont des
+« trous de mesure » et le score affiche « Pas de mesure » : c'est normal.
+
+**Règles d'alerte** (`docker/monitoring/grafana/provisioning/alerting/opssentinel-modele.yml`, lues par Grafana au démarrage ;
+après une modification : `docker restart grafana-opssentinel`, son volume de données est conservé) :
+
+| Règle | Condition | Gravité |
+|---|---|---|
+| API indisponible | cible `opssentinel-api` hors ligne (ou disparue) pendant 1 min | critique |
+| Alarme active | alarme du modèle active pendant 30 s | avertissement |
+| Trop de trous de mesure | plus de 50 % des prédictions en trou de mesure sur 10 min, pendant 5 min | avertissement |
+
+Aucune notification n'est configurée (ni mail, ni webhook) : l'état se lit dans *Grafana > Alerting > Alert rules*. La
+troisième règle se déclenche tant que TeaStore et Locust sont arrêtés (aucune mesure Locust) : c'est attendu.
+
+`python scripts/check_grafana_modele.py` vérifie que le tableau de bord et les règles sont chargés (mot de passe saisi de
+façon masquée) ; avec `--test-alerte-api`, il arrête l'API environ 3 minutes pour voir la règle « API indisponible »
+passer à *Firing*, puis redémarre le conteneur.
+
 ---
 
 ## 7. Workflow Git

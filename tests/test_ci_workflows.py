@@ -109,6 +109,7 @@ def test_cd_publie_le_commit_valide_par_le_ci_apres_l_avoir_teste():
     assert push.index("docker tag") > push.index('if [ "${{ steps.etiquettes.outputs.latest }}" = "oui" ]'), "latest seulement sous condition"
     assert "ls-remote" in str(steps[index("ls-remote")]["run"]) and "refs/heads/main" in str(steps[index("ls-remote")]["run"])
     assert doc["concurrency"]["cancel-in-progress"] is False
+    assert "GIT_SHA=${{ env.SHA }}" in steps[build]["with"]["build-args"], "la version de l'image doit être le commit publié"
 
 
 def test_compose_utilise_l_image_publiee_et_la_construction_locale_est_a_part():

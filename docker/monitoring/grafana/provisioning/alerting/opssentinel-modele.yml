@@ -1,0 +1,197 @@
+# Règles d'alerte du modèle (chargées par Grafana au démarrage ; pour les relire après modification : redémarrer le
+# conteneur grafana-opssentinel, son volume de données est conservé).
+# AUCUNE notification n'est configurée pour l'instant (ni mail, ni webhook) : l'état (Normal / Pending / Firing) se lit dans
+# Grafana > Alerting > Alert rules. Les requêtes utilisent uniquement les métriques exposées par l'API (testé dans tests/test_dashboard.py).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: modele
+    folder: OpsSentinel
+    interval: 30s
+    rules:
+      - uid: opssentinel-api-indisponible
+        title: API indisponible
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: 'up{job="opssentinel-api"}'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+        noDataState: Alerting
+        execErrState: Error
+        for: 1m
+        isPaused: false
+        annotations:
+          summary: "L'API OpsSentinel ne répond plus à Prometheus"
+          description: "La cible opssentinel-api est hors ligne (ou a disparu) depuis plus d'une minute : plus aucune prédiction."
+        labels:
+          severity: critical
+          projet: opssentinel
+      - uid: opssentinel-alarme-active
+        title: Alarme active
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: 'max(opssentinel_alarm)'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+        noDataState: OK
+        execErrState: Error
+        for: 30s
+        isPaused: false
+        annotations:
+          summary: "Le modèle signale une anomalie"
+          description: "Au moins 3 lignes consécutives (15 s) sont au-dessus du seuil depuis plus de 30 s : possible incident sur TeaStore."
+        labels:
+          severity: warning
+          projet: opssentinel
+      - uid: opssentinel-trop-de-trous-de-mesure
+        title: Trop de trous de mesure
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: 'sum(increase(opssentinel_predictions_total{mode="direct",statut="trou_de_mesure"}[10m])) / sum(increase(opssentinel_predictions_total{mode="direct"}[10m]))'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+                  type: query
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        isPaused: false
+        annotations:
+          summary: "Plus de la moitié des prédictions sont impossibles (mesures manquantes)"
+          description: "Sur 10 minutes, plus de 50 % des prédictions directes sont en trou de mesure (Locust ou conteneurs absents). Attendu quand TeaStore et Locust sont arrêtés."
+        labels:
+          severity: warning
+          projet: opssentinel

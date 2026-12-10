@@ -4,6 +4,8 @@ Prometheus est remplacé par le faux serveur de tests/test_live_features.py (auc
 des modèles factices entraînés sur des données synthétiques : ils servent à vérifier la TUYAUTERIE (identité du calcul,
 règle d'alarme, erreurs), pas la qualité de la détection.
 """
+import time
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -208,3 +210,85 @@ def test_configuration_incompatible_refusee():
         check_config({**good, "score": "autre"})
     with pytest.raises(ModelError, match="ne produit pas"):
         check_config({**good, "features": ["feature_inexistante"]})
+
+
+# ----------------------------------------------------------------------------- métriques et prédicteur automatique
+def metric_value(text, name, labels=""):
+    for line in text.splitlines():
+        if line.startswith(name + labels + " ") or (not labels and line.startswith(name + " ")):
+            return float(line.rsplit(" ", 1)[1])
+    return None
+
+
+def test_metriques_demarrent_sans_donnee_puis_exposent_seuil_et_version_d_image(world):
+    df, _, model, prom = world
+    app = create_app(Settings(prometheus_url=prom.url, image_sha="abc1234567"), loader=lambda: model)
+    with TestClient(app) as c:
+        text = c.get("/metrics").text
+    import math
+    assert math.isnan(metric_value(text, "opssentinel_last_score")) and math.isnan(metric_value(text, "opssentinel_alarm"))
+    assert metric_value(text, "opssentinel_threshold") == model.seuil
+    assert metric_value(text, "opssentinel_build_info", '{image_sha="abc1234567"}') == 1.0
+    assert math.isnan(metric_value(text, "opssentinel_last_prediction_timestamp_seconds"))   # aucune prédiction directe
+
+
+def test_prediction_directe_met_a_jour_score_alarme_et_heure(world, monkeypatch):
+    df, _, model, prom = world
+    import src.serving.app as app_module
+    fake = app_module.Prediction(epoch=1, instant_utc="", mode="direct", statut="ok", score=1.5, seuil=0.0,
+                                 anomalie=True, alarme=True)
+    monkeypatch.setattr(app_module, "predict", lambda *a, **k: fake)
+    with make_client(world) as c:
+        before = time.time()
+        assert c.get("/predict").status_code == 200
+        text = c.get("/metrics").text
+    assert metric_value(text, "opssentinel_last_score") == 1.5 and metric_value(text, "opssentinel_alarm") == 1.0
+    assert metric_value(text, "opssentinel_last_prediction_timestamp_seconds") >= before
+
+
+def test_prediction_directe_sans_score_remet_score_et_alarme_a_nan(world, monkeypatch):
+    import math
+    import src.serving.app as app_module
+    ok = app_module.Prediction(epoch=1, instant_utc="", mode="direct", statut="ok", score=1.5, seuil=0.0, anomalie=True, alarme=True)
+    trou = app_module.Prediction(epoch=2, instant_utc="", mode="direct", statut="trou_de_mesure", raison="x")
+    results = iter([ok, trou])
+    monkeypatch.setattr(app_module, "predict", lambda *a, **k: next(results))
+    with make_client(world) as c:
+        c.get("/predict"); c.get("/predict")
+        text = c.get("/metrics").text
+    assert math.isnan(metric_value(text, "opssentinel_last_score")) and math.isnan(metric_value(text, "opssentinel_alarm"))
+    assert metric_value(text, "opssentinel_predictions_total", '{mode="direct",statut="trou_de_mesure"}') == 1.0
+
+
+def test_predicteur_automatique_predit_seul_survit_aux_erreurs_et_s_arrete(world, monkeypatch):
+    import threading
+    import src.serving.app as app_module
+    df, _, model, prom = world
+    calls = {"n": 0}
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("panne simulée")
+        return app_module.Prediction(epoch=calls["n"], instant_utc="", mode="direct", statut="ok", score=0.1, seuil=0.0,
+                                     anomalie=True, alarme=False)
+
+    monkeypatch.setattr(app_module, "predict", flaky)
+    app = create_app(Settings(prometheus_url=prom.url, autopredict_interval_s=0.05), loader=lambda: model)
+    with TestClient(app) as c:
+        deadline = time.time() + 10
+        while calls["n"] < 4 and time.time() < deadline:
+            time.sleep(0.05)
+        text = c.get("/metrics").text
+        assert any(t.name == "autopredict" and t.is_alive() for t in threading.enumerate())
+    assert calls["n"] >= 4, "le prédicteur doit continuer après l'erreur"
+    assert metric_value(text, "opssentinel_predictions_total", '{mode="direct",statut="erreur_interne"}') == 1.0
+    assert metric_value(text, "opssentinel_predictions_total", '{mode="direct",statut="ok"}') >= 2.0
+    assert not any(t.name == "autopredict" and t.is_alive() for t in threading.enumerate()), "arrêté avec l'API"
+
+
+def test_predicteur_automatique_desactive_par_defaut(world):
+    import threading
+    with make_client(world):
+        assert not any(t.name == "autopredict" for t in threading.enumerate())
+    assert Settings().autopredict_interval_s == 0 and Settings().image_sha == "dev"

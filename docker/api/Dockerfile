@@ -22,6 +22,9 @@ RUN groupadd --system app && useradd --system --gid app --create-home --home-dir
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY src ./src
+# Commit de l'image (passé par le CD ; « dev » en construction locale). Placé après la copie du code pour garder le cache.
+ARG GIT_SHA=dev
+ENV OPSSENTINEL_IMAGE_SHA=${GIT_SHA}
 USER app
 EXPOSE 8000
 # /health répond 503 tant que le modèle n est pas chargé (le chargement prend environ une minute au démarrage).
