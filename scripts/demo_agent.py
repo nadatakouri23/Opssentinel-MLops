@@ -82,7 +82,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--incident", default=DEFAULT_INCIDENT)
     ap.add_argument("--list", action="store_true", help="lister les incidents disponibles")
-    ap.add_argument("--provider", choices=["rules", "anthropic", "ollama"], default=None)
+    ap.add_argument("--provider", choices=["rules", "anthropic", "gemini", "ollama"], default=None)
     ap.add_argument("--model", default=None)
     ap.add_argument("--mlflow", action="store_true", help="envoyer aussi la trace à MLflow (MLFLOW_TRACKING_URI)")
     ap.add_argument("--live", action="store_true")
@@ -90,9 +90,9 @@ def main(argv=None) -> int:
     ap.add_argument("--prometheus", default="http://localhost:9090")
     args = ap.parse_args(argv)
     load_env_file()
-    provider = args.provider or ("anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "rules")
+    provider = args.provider or ("anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "gemini" if os.environ.get("GEMINI_API_KEY") else "rules")
     if provider == "rules" and args.provider is None:
-        print("(pas de clé ANTHROPIC_API_KEY dans .env : on utilise les règles sans LLM ; voir docs/agent.md)")
+        print("(pas de clé ANTHROPIC_API_KEY ni GEMINI_API_KEY dans .env : on utilise les règles sans LLM ; voir docs/agent.md)")
 
     if args.live:
         event, window = live_case(args.api, args.prometheus)

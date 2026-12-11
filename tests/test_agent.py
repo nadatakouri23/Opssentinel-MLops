@@ -12,7 +12,7 @@ import pytest
 from src.agent import evalset
 from src.agent.agent import DiagnosticAgent
 from src.agent.facts import build_facts, render_user_message
-from src.agent.llm import (AnthropicLLM, FakeLLM, LLMError, RulesLLM, estimate_cost, load_env_file, make_llm,
+from src.agent.llm import (AnthropicLLM, FakeLLM, GeminiLLM, LLMError, RulesLLM, estimate_cost, load_env_file, make_llm,
                            rules_diagnosis)
 from src.agent.prompt import load_prompt
 from src.agent.tracing import Tracer
@@ -323,3 +323,63 @@ def test_aucune_cle_dans_le_code():
     for f in list((ROOT / "src" / "agent").rglob("*")) + [ROOT / "scripts" / "demo_agent.py", ROOT / "scripts" / "eval_agent.py"]:
         if f.is_file() and f.suffix in (".py", ".md"):
             assert "sk-ant" not in f.read_text(encoding="utf-8"), f
+
+
+# ----------------------------------------------------------------------------- Gemini (requête simulée, sans réseau)
+class _Resp:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self, *a):
+        return json.dumps(self.payload).encode()
+
+
+def _gemini(payload, seen=None):
+    def opener(req, timeout=None):
+        if seen is not None:
+            seen.append(req)
+        return _Resp(payload)
+    return GeminiLLM(opener=opener)
+
+
+def test_gemini_lit_texte_tokens_et_cout(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "cle-de-test")
+    seen = []
+    payload = {"candidates": [{"content": {"parts": [{"text": "{"}, {"text": "}"}]}}],
+               "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 150, "thoughtsTokenCount": 50}}
+    r = _gemini(payload, seen).complete("sys", "user")
+    assert r.text == "{}" and (r.input_tokens, r.output_tokens) == (1000, 200) and r.cost_usd > 0
+    req = seen[0]
+    assert "cle-de-test" not in req.full_url and req.get_header("X-goog-api-key") == "cle-de-test"
+    assert json.loads(req.data)["generationConfig"]["responseMimeType"] == "application/json"
+
+
+def test_gemini_sans_cle_ou_sans_reponse(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(LLMError, match="GEMINI_API_KEY"):
+        GeminiLLM().complete("s", "u")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    with pytest.raises(LLMError, match="rien répondu"):
+        _gemini({"promptFeedback": {"blockReason": "SAFETY"}}).complete("s", "u")
+
+
+def test_gemini_erreur_http_sans_fuite_de_cle(monkeypatch):
+    import io
+    import urllib.error
+    monkeypatch.setenv("GEMINI_API_KEY", "cle-secrete-xyz")
+
+    def opener(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b""))
+    with pytest.raises(LLMError) as e:
+        GeminiLLM(opener=opener).complete("s", "u")
+    assert "403" in str(e.value) and "cle-secrete-xyz" not in str(e.value)
+
+
+def test_make_llm_gemini():
+    assert make_llm("gemini").provider == "gemini"

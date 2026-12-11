@@ -1,6 +1,7 @@
 """Les LLM derrière une seule interface : complete(system, user) -> LLMResponse.
 
   - AnthropicLLM : API Claude (clé dans l'environnement, jamais dans le code) ;
+  - GeminiLLM    : API Gemini de Google (clé GEMINI_API_KEY dans l'environnement, jamais dans le code) ;
   - OllamaLLM    : modèle local via Ollama (http://localhost:11434), sans clé ni Internet ;
   - FakeLLM      : réponses imposées, pour les tests (aucun réseau) ;
   - RulesLLM     : « LLM » sans LLM : des règles fixes sur les mêmes faits (point de comparaison et secours hors ligne).
@@ -19,8 +20,9 @@ from typing import Callable, Optional
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 # Prix en dollars par million de tokens (entrée, sortie), tarifs publics de l'API ; ESTIMATION, la facture fait foi.
-PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
+PRICES = {"gemini-2.5-flash": (0.30, 2.50), "claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
 
 
 class LLMError(RuntimeError):
@@ -93,6 +95,44 @@ class AnthropicLLM:
             raise LLMError("le modèle a refusé de répondre (stop_reason=refusal)")
         text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
         i, o = int(r.usage.input_tokens), int(r.usage.output_tokens)
+        return LLMResponse(text, self.model, self.provider, i, o, dt, estimate_cost(self.model, i, o))
+
+
+class GeminiLLM:
+    """API Gemini (Google AI Studio) en HTTP direct. Clé GEMINI_API_KEY dans l'environnement, envoyée en en-tête (jamais dans l'URL)."""
+    provider = "gemini"
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+    def __init__(self, model: str = DEFAULT_GEMINI_MODEL, timeout: float = 60.0, opener=None):
+        self.model, self.timeout = model, timeout
+        self._open = opener or urllib.request.urlopen
+
+    def complete(self, system: str, user: str) -> LLMResponse:
+        key = os.environ.get("GEMINI_API_KEY")
+        if not key:
+            raise LLMError("GEMINI_API_KEY absente : renseigne-la dans le fichier .env (voir docs/agent.md), pas ici.")
+        body = json.dumps({"systemInstruction": {"parts": [{"text": system}]},
+                           "contents": [{"role": "user", "parts": [{"text": user}]}],
+                           "generationConfig": {"responseMimeType": "application/json", "temperature": 0,
+                                                "maxOutputTokens": 4096}}).encode("utf-8")
+        req = urllib.request.Request(self.URL.format(model=self.model), data=body,
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        t0 = time.perf_counter()
+        try:
+            with self._open(req, timeout=self.timeout) as resp:
+                d = json.load(resp)
+        except urllib.error.HTTPError as e:
+            raise LLMError(f"appel Gemini refusé (HTTP {e.code}) : clé invalide, quota atteint ou modèle inconnu ?") from e
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:
+            raise LLMError(f"appel Gemini impossible ({type(e).__name__})") from e
+        dt = time.perf_counter() - t0
+        cands = d.get("candidates") or []
+        if not cands:
+            raise LLMError(f"Gemini n'a rien répondu (blocage : {d.get('promptFeedback', {}).get('blockReason', 'inconnu')})")
+        text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []))
+        u = d.get("usageMetadata", {})
+        i = int(u.get("promptTokenCount", 0))
+        o = int(u.get("candidatesTokenCount", 0)) + int(u.get("thoughtsTokenCount", 0))
         return LLMResponse(text, self.model, self.provider, i, o, dt, estimate_cost(self.model, i, o))
 
 
@@ -208,8 +248,10 @@ class RulesLLM:
 def make_llm(name: str, model: Optional[str] = None):
     if name == "anthropic":
         return AnthropicLLM(model or DEFAULT_ANTHROPIC_MODEL)
+    if name == "gemini":
+        return GeminiLLM(model or DEFAULT_GEMINI_MODEL)
     if name == "ollama":
         return OllamaLLM(model or DEFAULT_OLLAMA_MODEL)
     if name == "rules":
         return RulesLLM()
-    raise ValueError(f"fournisseur inconnu : {name!r} (anthropic, ollama, rules)")
+    raise ValueError(f"fournisseur inconnu : {name!r} (anthropic, gemini, ollama, rules)")

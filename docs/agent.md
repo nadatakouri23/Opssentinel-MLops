@@ -25,12 +25,14 @@ Types possibles : `stop`, `pause`, `cpu`, `memory_leak`, `spike`, ou `inconnu`.
 | Inconvénients | clé + Internet + coût (≈ 0,0003 $ par diagnostic, **estimation**) ; les faits (nombres, noms de services) partent chez Anthropic, rien de secret | **TeaStore occupe presque toute la RAM** : il faut ≈ 2–3 Go libres, sinon la machine swappe et tout ralentit ; qualité plus faible | ne généralise pas ; faible sur `cpu` et `pause` (voir plus bas) |
 | Lancer | `--provider anthropic` | `--provider ollama --model qwen2.5:3b` | `--provider rules` |
 
+**Variante A' : Gemini (Google)**, `--provider gemini` (modèle par défaut `gemini-2.5-flash`, clé `GEMINI_API_KEY` créée dans Google AI Studio). Mêmes avantages et mêmes inconvénients que A (clé, Internet, les faits partent chez Google). Écrit d'après la documentation de l'API REST, **testé seulement avec des réponses simulées, jamais avec un vrai appel** ; le prix du modèle dans le code est une estimation à vérifier.
+
 Recommandation : **A pour la démo**, **C comme secours hors ligne** et comme plancher de comparaison. B seulement si tu libères de la mémoire.
 
 ### Mettre la clé (toi seul, jamais dans le chat ni le code)
 ```
 pip install -r requirements-agent.txt
-copy .env.agent.example .env      # puis ouvre .env et colle ta clé après ANTHROPIC_API_KEY=
+copy .env.agent.example .env      # puis ouvre .env et colle ta clé après ANTHROPIC_API_KEY= (ou GEMINI_API_KEY=)
 ```
 `.env` est ignoré par Git (vérifié : `git check-ignore .env`). Le code ne lit la clé que dans l'environnement et ne l'écrit dans aucune trace.
 

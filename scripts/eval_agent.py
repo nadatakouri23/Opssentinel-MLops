@@ -42,7 +42,7 @@ def summarize(rows: list) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--provider", choices=["rules", "anthropic", "ollama"], default="rules")
+    ap.add_argument("--provider", choices=["rules", "anthropic", "gemini", "ollama"], default="rules")
     ap.add_argument("--model", default=None)
     ap.add_argument("--splits", default="val,test", help="val, test ou val,test (la session externe est interdite)")
     ap.add_argument("--limit", type=int, default=0, help="n'évaluer que les N premiers incidents (0 = tous)")
