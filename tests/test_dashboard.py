@@ -24,6 +24,11 @@ def exposed():
     """Noms de toutes les séries que l'API peut exposer (familles + suffixes des histogrammes)."""
     with TestClient(create_app(Settings(), loader=lambda: (_ for _ in ()).throw(__import__("src.serving.model", fromlist=["x"]).ModelError("x")))) as c:
         text = c.get("/metrics").text
+    from prometheus_client import CollectorRegistry, generate_latest
+    from src.monitoring.drift_service import make_metrics
+    registry = CollectorRegistry()
+    make_metrics(registry)                       # le service de dérive expose ses propres métriques (job opssentinel-drift)
+    text += generate_latest(registry).decode()
     families = set(re.findall(r"^# HELP (opssentinel_\w+) ", text, re.M))
     names = set(families)
     for f in families:
@@ -95,10 +100,10 @@ def rules():
     return yaml.safe_load(ALERTS.read_text(encoding="utf-8"))["groups"][0]["rules"]
 
 
-def test_trois_regles_d_alerte_attendues():
+def test_quatre_regles_d_alerte_attendues():
     titles = {r["title"] for r in rules()}
-    assert titles == {"API indisponible", "Alarme active", "Trop de trous de mesure"}
-    assert len({r["uid"] for r in rules()}) == 3
+    assert titles == {"API indisponible", "Alarme active", "Trop de trous de mesure", "Dérive détectée"}
+    assert len({r["uid"] for r in rules()}) == 4
 
 
 def test_regles_bien_formees_et_sur_des_metriques_exposees(exposed):
@@ -115,3 +120,36 @@ def test_regles_bien_formees_et_sur_des_metriques_exposees(exposed):
 def test_api_indisponible_alerte_aussi_quand_la_cible_disparait():
     r = next(r for r in rules() if r["title"] == "API indisponible")
     assert r["noDataState"] == "Alerting" and r["for"] == "1m" and r["labels"]["severity"] == "critical"
+
+
+# ----------------------------------------------------------------------------- dérive des données
+def test_la_derive_a_ses_panneaux_et_son_seuil_de_30_pourcent():
+    from src.monitoring.drift_data import SHARE_THRESHOLD, min_drifted_features
+    by = {p["title"]: p for p in dashboard()["panels"]}
+    for needed in ("Part de features en dérive", "Features en dérive", "Âge du dernier calcul", "Dérive dans le temps"):
+        assert needed in by, needed
+    steps = by["Part de features en dérive"]["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [s["value"] for s in steps] == [None, SHARE_THRESHOLD] and steps[1]["color"] == "red"
+    assert any(t["expr"] == f"vector({SHARE_THRESHOLD})" for t in by["Dérive dans le temps"]["targets"])
+    assert min_drifted_features(63) == 19 and "19 features sur 63" in by["Features en dérive"]["description"]
+
+
+def test_regle_derive_detectee_seuil_duree_et_aucune_notification_automatique():
+    from src.monitoring.drift_data import SHARE_THRESHOLD, min_drifted_features
+    r = next(r for r in rules() if r["title"] == "Dérive détectée")
+    expr = next(d for d in r["data"] if d["refId"] == "A")["model"]["expr"]
+    assert expr == f"max(opssentinel_drift_share >= bool {SHARE_THRESHOLD})"
+    minutes = int(r["for"].rstrip("m"))
+    assert r["for"].endswith("m") and minutes * 60 > 900, "doit durer plus d'un intervalle de calcul (15 min) : 2 calculs de suite"
+    assert r["noDataState"] == "OK" and r["labels"]["severity"] == "warning"       # pas de calcul = pas d'alerte
+    assert f"{min_drifted_features(63)} sur 63" in r["annotations"]["description"] and "docs/derive.md" in r["annotations"]["description"]
+    assert "Rien n'est lancé automatiquement" in r["annotations"]["description"] or "automatiquement" in r["annotations"]["description"]
+
+
+def test_cible_prometheus_du_service_de_derive_coherente_avec_compose_et_dockerfile():
+    scrape = {j["job_name"]: j for j in yaml.safe_load(PROM_CONFIG.read_text(encoding="utf-8"))["scrape_configs"]}
+    target = scrape["opssentinel-drift"]["static_configs"][0]["targets"][0]
+    compose = yaml.safe_load((MON / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    host, port = target.split(":")
+    assert host in compose and port == "9650"
+    assert "EXPOSE 9650" in (MON.parent / "drift" / "Dockerfile").read_text(encoding="utf-8")

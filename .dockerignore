@@ -19,3 +19,4 @@ docker
 requirements-dev.txt
 .env
 **/.env
+reports

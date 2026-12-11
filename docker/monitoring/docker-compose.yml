@@ -66,6 +66,28 @@ services:
       - prometheus
     restart: unless-stopped
 
+  # Service de dérive (profil « drift » : ne démarre pas avec un simple `up -d`). Compare les 60 dernières minutes de features à la
+  # référence (lignes normales du train de dataset_v2), écrit les rapports HTML dans reports/drift/ et expose la part de features en
+  # dérive sur le port 9650. Prérequis : python scripts/build_drift_reference.py. Voir docs/derive.md.
+  #   docker compose -f docker/monitoring/docker-compose.yml --profile drift up -d --build drift
+  drift:
+    profiles: ["drift"]
+    build:
+      context: ../..
+      dockerfile: docker/drift/Dockerfile
+    image: opssentinel-drift:local
+    container_name: opssentinel-drift
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      API_URL: http://api:8000                 # journal des alarmes (GET /alarmes) : périodes d'alarme écartées du calcul
+      REPORTS_DIR: /reports
+      INTERVAL_S: "900"                        # un calcul toutes les 15 minutes
+    volumes:
+      - ../../reports/drift:/reports           # dossier du dépôt (ignoré par Git), pas un volume Docker
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:11.1.0
     container_name: grafana-opssentinel

@@ -405,6 +405,14 @@ passer à *Firing*, puis redémarre le conteneur.
 
 À chaque début et fin d'alarme, l'API écrit une ligne JSON dans ses logs (`docker logs opssentinel-api`) : type d'événement, heure UTC, score, seuil, modèle, sha de l'image et, pour la régression logistique, les 5 features qui contribuent le plus au score (coefficient × valeur normalisée ; `null` pour un modèle non linéaire). `GET /alarmes` renvoie les 50 derniers événements (journal en mémoire, perdu au redémarrage) ; le compteur `opssentinel_alarm_events_total` compte les débuts et les fins.
 
+### Détection de dérive
+
+Le service `drift` (profil Compose optionnel) compare toutes les 15 min les features des 60 dernières minutes à celles de l'entraînement
+(Evidently) et expose la part de features en dérive : panneaux Grafana, alerte « Dérive détectée » à 30 % des features (19 sur 63) sur
+2 calculs de suite, rapport HTML dans `reports/drift/`. La dérive **recommande** (nouvelle campagne étiquetée, `dataset_v4`, pipeline ML),
+elle ne lance rien toute seule. Image séparée de l'API (Evidently n'est pas encore compatible avec pandas 3). Mise en service, choix du
+seuil et limites : [docs/derive.md](docs/derive.md).
+
 ### Démonstration de la boucle complète
 
 `python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection

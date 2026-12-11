@@ -13,3 +13,6 @@ deploy/
 
 # Démonstration de la boucle complète (jamais utilisée pour entraîner : scripts/demo_boucle_complete.py)
 data/demo/
+
+# Rapports et référence de la détection de dérive (scripts/build_drift_reference.py, service drift)
+reports/
