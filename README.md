@@ -59,7 +59,7 @@ OpsSentinel combine un cycle MLOps complet et un agent LLM :
 |---|---|
 | **MLOps** | Cycle de vie du modèle : données versionnées, entraînement tracé, registry, CI/CD, déploiement, monitoring, réentraînement |
 | **AIOps** | Surveillance de systèmes informatiques : détection d'anomalies et diagnostic d'incidents sur des microservices |
-| **LLMOps** | Agent tracé, évalué, avec mesure des hallucinations |
+| **LLMOps** | Agent de diagnostic tracé (MLflow), prompt versionné, évalué sur des incidents étiquetés, avec mesure des valeurs inventées |
 
 ---
 
@@ -81,7 +81,7 @@ flowchart TD
     J -- "drift détecté" --> K["Réentraînement"]
     K -. "boucle retour" .-> E
     I --> L["Alerte"]
-    L --> M["Agent de diagnostic<br/>LangGraph · tracé Langfuse"]
+    L --> M["Agent de diagnostic<br/>LLM · vérifié · tracé MLflow"]
     M --> N["Rapport d'incident"]
     N --> O["Dashboards<br/>Grafana · Power BI"]
 ```
@@ -112,8 +112,8 @@ Les données ne sont **pas stockées dans Git** : elles sont téléchargées par
 | **Prometheus** | Collecte des métriques | Référence pour les métriques de services |
 | **Grafana** | Dashboards techniques | S'appuie directement sur Prometheus |
 | **Evidently** | Détection de drift | Rapports de dérive de données prêts à l'emploi |
-| **LangGraph** | Orchestration de l'agent | Flux d'enquête explicite sous forme de graphe |
-| **Langfuse** | Traçage et évaluation de l'agent | Traces et métriques LLMOps open source |
+| **LLM (API Claude, Ollama ou règles)** | Diagnostic de l'agent | Un seul appel par alarme, derrière une interface commune ; réponse vérifiée par du code |
+| **MLflow (tracing)** | Traçage de l'agent | Même serveur que le suivi des expériences (DagsHub) ; Langfuse reste le plan B |
 | **Power BI** | Dashboards de synthèse | Restitution orientée métier des incidents |
 
 > **Choix d'exclusion** : Kubernetes et Kafka sont volontairement écartés. Ils ne sont pas
@@ -141,7 +141,7 @@ Opssentinel-MLops/
 │   ├── training/        # Entraînement et suivi (MLflow)
 │   ├── serving/         # API de scoring (FastAPI)
 │   ├── monitoring/      # Métriques et détection de drift
-│   └── agent/           # Agent de diagnostic (LangGraph)
+│   └── agent/           # Agent de diagnostic (LLM, vérification, traçage)
 └── tests/               # Tests automatisés
 ```
 
@@ -197,7 +197,8 @@ python scripts/download_data.py
 | Cloner le repository, créer le `.venv` | Disponible |
 | Installer les dépendances | À venir |
 | Télécharger les données (SMD, RCAEval) | À venir |
-| Lancer l'API, l'entraînement, l'agent | À venir |
+| Lancer l'API, l'entraînement | Voir les sections suivantes |
+| Lancer l'agent de diagnostic | `python scripts/demo_agent.py --provider rules` (voir « Agent LLM de diagnostic ») |
 
 ---
 
@@ -421,6 +422,23 @@ de reproductibilité, puis comparaison au champion sur val (PR-AUC +0,01, fausse
 avec l'API). Il rend un verdict tracé dans MLflow et **ne promeut rien**. Détails, secrets à créer et limites :
 [docs/pipeline-ml.md](docs/pipeline-ml.md).
 
+### Agent LLM de diagnostic (LLMOps)
+
+À partir d'une alarme (format de `GET /alarmes`) et des mesures autour de son heure, l'agent rend un JSON : service suspect,
+type de panne (`stop`, `pause`, `cpu`, `memory_leak`, `spike` ou `inconnu`), confiance, preuves citées et explication en 3 phrases.
+Le LLM ne voit que des **faits numérotés calculés par du code** ; toute valeur qu'il cite est vérifiée, et une réponse qui invente
+une valeur est remplacée par « inconnu ». Chaque appel est tracé (entrée, réponse, durée, tokens, coût estimé, version du prompt) dans
+`reports/agent/traces.jsonl` et, avec `--mlflow`, dans MLflow. Le prompt est un fichier versionné (`src/agent/prompts/`).
+
+```bash
+python scripts/demo_agent.py --provider rules      # sans clé ni réseau (règles fixes)
+python scripts/demo_agent.py                       # avec Claude si ANTHROPIC_API_KEY est dans .env (voir .env.agent.example)
+python scripts/eval_agent.py --provider rules      # tableau d'évaluation sur les 24 incidents de val et test
+python -m pytest tests/test_agent.py -q            # tests avec un faux LLM, sans réseau
+```
+Options du LLM, clé, traçage, résultats mesurés (le plancher « règles » ; aucun chiffre de vrai LLM tant qu'il n'a pas été lancé)
+et limites : [docs/agent.md](docs/agent.md).
+
 ### Démonstration de la boucle complète
 
 `python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection
@@ -476,7 +494,7 @@ Plan sur 8 semaines.
 - [ ] **S1-2 — Données et baseline** : ingestion, validation, premier détecteur de référence
 - [ ] **S3-4 — API déployée, monitoring, boucle complète** : API de scoring, monitoring, cycle de bout en bout
 - [ ] **S5-6 — Drift, réentraînement automatique, agent** : détection de drift, réentraînement automatique, agent de diagnostic
-- [ ] **S7 — LLMOps complet et Power BI** : traçage et évaluation de l'agent, dashboards Power BI
+- [ ] **S7 — LLMOps complet et Power BI** : traçage et évaluation de l'agent (première version faite, OPS-23 : à mesurer avec un vrai LLM), dashboards Power BI
 - [ ] **S8 — Documentation et démo** : documentation finale et démonstration
 
 ---
