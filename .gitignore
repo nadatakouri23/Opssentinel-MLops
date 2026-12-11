@@ -10,3 +10,6 @@ data/processed/*
 
 # Copie du registre MLflow pour Docker (générée par scripts/prepare_registry_for_docker.py)
 deploy/
+
+# Démonstration de la boucle complète (jamais utilisée pour entraîner : scripts/demo_boucle_complete.py)
+data/demo/

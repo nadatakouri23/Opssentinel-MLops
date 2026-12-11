@@ -401,6 +401,13 @@ troisième règle se déclenche tant que TeaStore et Locust sont arrêtés (aucu
 façon masquée) ; avec `--test-alerte-api`, il arrête l'API environ 3 minutes pour voir la règle « API indisponible »
 passer à *Firing*, puis redémarre le conteneur.
 
+### Démonstration de la boucle complète
+
+`python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection
+par l'API et l'alerte Grafana « Alarme active », et produit un rapport (environ 38 min). C'est une démonstration : elle ne sert
+jamais à entraîner ni à régler un seuil. Contrôles seuls : `--check-only` ; plan seul : `--dry-run`. Détails, captures à prendre
+et résultats : [docs/demo_boucle_complete.md](docs/demo_boucle_complete.md).
+
 ---
 
 ## 7. Workflow Git
