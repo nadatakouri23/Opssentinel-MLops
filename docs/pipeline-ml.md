@@ -1,8 +1,8 @@
 # Pipeline ML : valider, entraîner un challenger, le comparer au champion
 
-Ce pipeline répond à la question « un nouveau modèle ferait-il mieux que celui en production ? ». Il **ne promeut
-rien** : il rend un verdict (éligible ou non) et le trace dans MLflow sur DagsHub. La promotion, avec approbation
-humaine, est une étape séparée (partie 5c).
+Ce pipeline répond à la question « un nouveau modèle ferait-il mieux que celui en production ? ». Ses trois premiers jobs
+**ne promeuvent rien** : ils rendent un verdict (éligible ou non) et le tracent dans MLflow sur DagsHub. Un quatrième job,
+la **promotion**, ne démarre que si le verdict est « éligible » **et** après votre approbation dans GitHub (voir plus bas).
 
 ## Déclenchement
 
@@ -81,6 +81,67 @@ Rien n'est promu : le champion a été appris sur ces mêmes données. En local,
 PR-AUC (0,919 contre 0,898, condition 1 réussie) mais 4,1 fausses alarmes par heure contre 1,4 pour le champion
 (condition 2 ratée) : verdict « non éligible ». C'est le comportement voulu, et une preuve que la comparaison peut dire non.
 
+## Promotion avec approbation (job 4)
+
+```
+verdict « éligible »  ->  GitHub attend votre approbation (environnement « production »)  ->  scripts/promote_model.py
+```
+
+Le job 4 n'existe que si le verdict est « éligible ». Le script `promote_model.py` ne décide rien : il **refuse** si le run
+n'est pas éligible, s'il a déjà été promu, si la reproductibilité a échoué, ou si **le champion a changé depuis la
+comparaison** (le verdict portait alors sur un autre champion). Puis, dans cet ordre, et en s'arrêtant à la première erreur :
+
+1. recontrôle de compatibilité avec l'API, enregistrement du challenger comme **nouvelle version** ;
+2. rechargement de cette version depuis le registre : mêmes scores que le modèle du run, sinon refus (l'alias n'a pas bougé) ;
+3. l'ancien champion reçoit l'étiquette `ancien_champion` (et `remplace_par_version`) ; **aucune version n'est jamais supprimée** ;
+4. l'alias `champion` est déplacé ;
+5. le champion est rechargé par son alias ; au moindre écart, l'alias est **remis sur l'ancienne version** ;
+6. le run MLflow note `promu = True` et la version promue.
+
+**Après une promotion, redémarrer l'API** (elle ne lit le registre qu'au démarrage) : `docker restart opssentinel-api`. La
+référence de dérive, bâtie avec les features de l'ancien champion, est à reconstruire (`python scripts/build_drift_reference.py`)
+si la liste des features change.
+
+### Créer l'environnement « production » (une seule fois)
+
+GitHub > Settings > Environments > New environment, nom exact `production`, puis :
+
+- **Required reviewers** : cocher et ajouter votre compte ;
+- **Prevent self-review** : laisser **décoché** (vous êtes seul : sinon vous ne pourriez pas approuver votre propre run) ;
+- **Deployment branches and tags** : *Selected branches and tags*, ajouter `main` ;
+- ne rien mettre dans les secrets de l'environnement : les secrets `DAGSHUB_USERNAME` et `DAGSHUB_TOKEN` du dépôt suffisent.
+
+Sans cet environnement, le job 4 démarrerait sans approbation : **le créer avant tout lancement du pipeline**.
+
+### Répétition sur un modèle jetable
+
+Sur dataset_v2 aucun challenger n'est éligible, donc le job de promotion ne tourne jamais. Pour tester l'approbation, les droits
+DagsHub et le déplacement d'alias **sans toucher au vrai registre** :
+
+```
+python scripts/lancer_pipeline_ml.py --essai-promotion
+```
+
+Le job 4 s'exécute alors (après votre approbation) sur le modèle `opssentinel-anomaly-detector-essai` : copie du champion, promotion
+du challenger sur cette copie, puis **suppression de la copie** (seulement si elle a été créée par le script, étiquette
+`cree_par = pipeline-essai`). Le run MLflow du challenger reçoit `promu = essai`. Le vrai alias `champion` n'est jamais écrit.
+
+### Retour arrière
+
+```
+python scripts/rollback_model.py --dry-run     # montre ce qui serait fait
+python scripts/rollback_model.py               # demande « oui », saisie masquée du jeton DagsHub
+```
+
+L'alias `champion` revient sur la version qu'il remplaçait ; la version retirée reçoit l'étiquette `retire`. Rien n'est supprimé.
+Redémarrer ensuite l'API.
+
+### Limites de l'approbation
+
+L'approbation est un contrôle **de processus**, pas un cloisonnement de sécurité : le jeton DagsHub est le même pour tous les jobs.
+Ce qui empêche les jobs 1 à 3 d'écrire dans le registre, ce sont les tests (`tests/test_promotion.py`), qui vérifient que seuls
+`promote_model.py` et `rollback_model.py` (avec l'enregistrement initial et les scripts de migration et de test) déplacent un alias.
+
 ## Ce qu'il faut configurer une seule fois dans GitHub
 
 Settings > Secrets and variables > Actions > New repository secret, à saisir vous-même :
@@ -90,7 +151,7 @@ Settings > Secrets and variables > Actions > New repository secret, à saisir vo
 
 Ils servent à lire les données (DVC) et à tracer dans MLflow. Ils ne sont écrits dans aucun fichier du dépôt ; les
 identifiants DVC vont dans `.dvc/config.local` sur le runner, détruit à la fin du run. L'environnement `production`
-(approbation humaine) sera créé avec la partie 5c.
+(approbation humaine) se crée une fois, voir « Promotion avec approbation » ci-dessous.
 
 ## Limites
 
@@ -108,7 +169,9 @@ identifiants DVC vont dans `.dvc/config.local` sur le runner, détruit à la fin
 | `scripts/validate_data.py`, `src/validation/` | validation des données et profil de référence |
 | `scripts/train_challenger.py` | étape 2 |
 | `scripts/compare_models.py` | étape 3 : verdict et rapport |
+| `scripts/promote_model.py` | job 4 : promotion après approbation (ou répétition `--essai`) |
+| `scripts/rollback_model.py` | retour arrière de l'alias `champion` |
 | `src/training/pipeline.py` | préparation, candidats, reproductibilité, règles de décision |
 | `scripts/lancer_pipeline_ml.py` | lancement confirmé par `gh workflow run` |
 | `requirements-pipeline.txt` | dépendances du pipeline (versions figées) |
-| `tests/test_pipeline_ml.py`, `tests/test_validate_data.py` | tests, dont les règles de décision et les garde-fous du workflow |
+| `tests/test_pipeline_ml.py`, `tests/test_validate_data.py`, `tests/test_promotion.py` | tests, dont les règles de décision, la promotion, le retour arrière et les garde-fous du workflow |

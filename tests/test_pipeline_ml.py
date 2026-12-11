@@ -208,11 +208,14 @@ def test_le_test_du_manifeste_tourne_vraiment_et_un_test_saute_fait_echouer():
     assert "grep -q SKIPPED" in run and "exit 1" in run
 
 
-def test_le_workflow_ne_promeut_rien_et_n_a_pas_d_environnement_de_production():
-    text = code_lines(WORKFLOW)
-    assert "environment" not in wf()["jobs"]["donnees"] and "production" not in text
-    for forbidden in ("alias", "register", "promot"):
-        assert forbidden not in text.lower(), forbidden
+def test_les_trois_premiers_jobs_ne_promeuvent_rien_et_n_ont_pas_d_environnement_de_production():
+    """Seul le job 4 « promotion » (voir tests/test_promotion.py) a l'environnement de production et écrit dans le registre."""
+    jobs = wf()["jobs"]
+    for name in ("donnees", "entrainement", "comparaison"):
+        text = yaml.safe_dump(jobs[name]).lower()
+        assert "environment" not in jobs[name] and "production" not in text, name
+        for forbidden in ("alias", "register", "promot", "rollback"):
+            assert forbidden not in text.replace("promotion_", "").replace("essai_promotion", ""), (name, forbidden)
 
 
 def test_validation_avant_entrainement_et_les_dependances_sont_figees():
@@ -256,3 +259,13 @@ def test_aucune_promotion_ni_ecriture_dans_le_registre(name):
 def test_le_pipeline_n_entraine_que_sur_train_et_ne_choisit_que_sur_val():
     code = code_only("src/training/pipeline.py")
     assert "te" not in re.findall(r"\bp\.te\b", code) and "split == 'test'" not in code
+
+
+def test_le_lanceur_transmet_l_option_d_essai_de_promotion_seulement_si_demandee():
+    import lancer_pipeline_ml as lp
+    calls = []
+    run = lambda cmd, **k: calls.append(cmd) or type("R", (), {"returncode": 0})()
+    assert lp.main(["--essai-promotion"], ask=lambda _: "oui", run=run, which=lambda _: "gh") == 0
+    assert calls[0][-2:] == ["-f", "essai_promotion=true"]
+    assert lp.main([], ask=lambda _: "oui", run=run, which=lambda _: "gh") == 0
+    assert "essai_promotion=true" not in calls[1]
