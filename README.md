@@ -40,7 +40,7 @@
 Les alertes à seuil fixe (« CPU > 80 % ») ratent les dégradations lentes et
 génèrent de fausses alertes.
 
-Exemple observé dans nos données (RCAEval) : lors d'une panne CPU, le CPU du service
+Exemple tiré du jeu public RCAEval (étudié au départ) : lors d'une panne CPU, le CPU du service
 plafonne à 30 %, mais sa latence est multipliée par 10 et se propage aux services
 appelants. Un seuil fixe sur le CPU ne l'aurait jamais détectée.
 
@@ -69,7 +69,7 @@ Architecture cible (prévue) :
 
 ```mermaid
 flowchart TD
-    A["Sources de données<br/>SMD · RCAEval"] --> B["Ingestion"]
+    A["Données<br/>TeaStore · Locust · pannes injectées"] --> B["Ingestion"]
     B --> C["Validation<br/>Pandera"]
     C --> D["Versioning des données<br/>DVC"]
     D --> E["Entraînement<br/>MLflow"]
@@ -90,12 +90,24 @@ flowchart TD
 
 ## 3. Données
 
-Les données ne sont **pas stockées dans Git** : elles sont téléchargées par script.
+Les données ne sont **pas stockées dans Git** (`data/` est ignoré). Elles sont **produites par nous** : une application de démonstration,
+**TeaStore** (7 services), est soumise à une charge Locust et à des pannes injectées volontairement, pendant que Prometheus mesure
+tout toutes les 5 secondes. Aucun jeu public n'entre dans le modèle actuel.
 
-| Dataset | Rôle | Contenu | Licence | Lien |
-|---|---|---|---|---|
-| **SMD** (Server Machine Dataset) | Détecteur d'anomalies et boucle MLOps | 28 serveurs de production réels, répartis en 3 groupes selon le service hébergé ; 38 métriques par serveur ; une mesure par minute ; environ 5 semaines ; 708 405 lignes d'entraînement et 708 420 de test ; 4,16 % d'anomalies étiquetées | MIT | [OmniAnomaly](https://github.com/NetManAIOps/OmniAnomaly) |
-| **RCAEval — Online Boutique (RE2-OB)** | Évaluation de l'agent de diagnostic | 90 cas = 5 services en panne (checkout, currency, email, productcatalog, recommendation) × 6 types de panne (cpu, mem, disk, delay, loss, socket) × 3 répétitions ; environ 24 minutes par cas, une mesure par seconde (12 min normales puis la panne) ; 69 à 75 métriques nommées `<service>_<mesure>`, plus logs et traces ; service fautif, type de panne et heure d'injection connus pour chaque cas | MIT | [GitHub](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval) |
+| Étape | Contenu | Où |
+|---|---|---|
+| **Campagnes** | Pannes injectées par `scripts/run_campaign.py` (pilote, principale, mémoire) : `stop`, `pause`, `cpu`, `memory_leak`, `spike` ; étiquettes (type, service, heures) dans `data/raw/incident_labels_v4.csv` | [docs/campaigns.md](docs/campaigns.md), [docs/incidents.md](docs/incidents.md) |
+| **Export Prometheus** | 64 mesures par pas de 5 s : CPU, mémoire, réseau par service ; débit, erreurs et latences (p50, p95) par page | `data/raw/prometheus_export_*.parquet` |
+| **`dataset_v2`** (jeu d'entraînement) | 4 165 lignes utilisables, 80 segments, **58 incidents** répartis par incident entier : 34 en train, 12 en val, 12 en test ; les périodes de chauffe, les trous de mesure et les 120 s après chaque incident sont exclus ; le type `memory` est exclu (aucun signal visible) | [docs/dataset.md](docs/dataset.md) |
+| **`dataset_v3`** | `dataset_v2` + une campagne mixte de 30 incidents, mise à part en `test_externe` : **examen final**, jamais utilisé pour entraîner ni régler | `data/processed/dataset_v3.*` |
+
+Garde-fous : découpage par incident (jamais au milieu), aucune imputation ni normalisation dans le fichier, contrôles automatiques
+à chaque construction et au début du pipeline ML (`scripts/validate_data.py`).
+
+> **Jeux publics envisagés au départ, non utilisés par le modèle actuel :**
+> **SMD** (Server Machine Dataset, [OmniAnomaly](https://github.com/NetManAIOps/OmniAnomaly), MIT) pour le détecteur, et
+> **RCAEval** (Online Boutique, [GitHub](https://github.com/phamquiluan/RCAEval), MIT) pour l'agent. Le détecteur est entraîné sur `dataset_v2`, et l'agent est
+> évalué sur les incidents de val et de test de `dataset_v2`. Le script `scripts/explore_rcaeval_index.py` reste un outil d'exploration.
 
 ---
 
@@ -153,7 +165,7 @@ Opssentinel-MLops/
 | `docker/` | Images et configuration de déploiement |
 | `docs/` | Documentation technique et de projet |
 | `notebooks/` | Notebooks d'exploration |
-| `scripts/` | Scripts hors application ; contient pour l'instant `explore_rcaeval_index.py`, qui explore l'index des cas RCAEval |
+| `scripts/` | Scripts hors application ; construction du jeu de données, entraînement, campagnes, pipeline ML, démonstrations, agent LLM (`demo_agent.py`, `eval_agent.py`) ; `explore_rcaeval_index.py` explore l'index des cas RCAEval |
 | `src/ingestion/` | Lecture et chargement des sources de données |
 | `src/validation/` | Schémas et contrôles de qualité des données |
 | `src/features/` | Préparation des variables pour le modèle |
@@ -196,7 +208,7 @@ python scripts/download_data.py
 |---|---|
 | Cloner le repository, créer le `.venv` | Disponible |
 | Installer les dépendances | À venir |
-| Télécharger les données (SMD, RCAEval) | À venir |
+| Données | Produites par les campagnes sur TeaStore (voir « Données » et [docs/dataset.md](docs/dataset.md)) ; pas de téléchargement |
 | Lancer l'API, l'entraînement | Voir les sections suivantes |
 | Lancer l'agent de diagnostic | `python scripts/demo_agent.py --provider rules` (voir « Agent LLM de diagnostic ») |
 
@@ -501,5 +513,5 @@ Plan sur 8 semaines.
 
 ## 9. Références
 
-- **SMD** — Su, Y., Zhao, Y., Niu, C., Liu, R., Sun, W., Pei, D. *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly). KDD 2019. [Dépôt](https://github.com/NetManAIOps/OmniAnomaly)
-- **RCAEval** — Pham, L. et al. *RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data*. WWW 2025. [Dépôt](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval)
+- **SMD** (envisagé au départ, non utilisé par le modèle actuel) — Su, Y., Zhao, Y., Niu, C., Liu, R., Sun, W., Pei, D. *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly). KDD 2019. [Dépôt](https://github.com/NetManAIOps/OmniAnomaly)
+- **RCAEval** (envisagé au départ, non utilisé par le modèle actuel) — Pham, L. et al. *RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data*. WWW 2025. [Dépôt](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval)
