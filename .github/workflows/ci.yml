@@ -1,5 +1,5 @@
 # CI : à chaque push et à chaque pull request.
-# Deux jobs indépendants ; l'échec de l'un OU de l'autre fait échouer le CI (aucune étape n'a le droit d'échouer en silence).
+# Trois jobs indépendants ; l'échec de l'un OU des autres fait échouer le CI (aucune étape n'a le droit d'échouer en silence).
 # Ce workflow n'utilise AUCUN secret : une pull request ne peut donc rien divulguer.
 name: CI
 
@@ -34,6 +34,23 @@ jobs:
       # Les tests lents (rejeu complet de dataset_v2, besoin des données DVC) sont exclus : ils sont dans le pipeline ML.
       - name: Tests rapides
         run: python -m pytest -m "not slow" -q
+
+  derive:
+    name: Tests de la dérive (Evidently)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-drift.txt
+      # Environnement SÉPARÉ (pandas 2) : Evidently ne s'importe pas encore avec pandas 3, celui de l'API.
+      - name: Installer l'environnement du service de dérive
+        run: pip install -r requirements-drift.txt pytest==9.2.0
+      - name: Tests de dérive avec Evidently
+        run: python -m pytest tests/test_drift_evidently.py tests/test_features_golden.py -q
 
   docker:
     name: Image Docker de l'API

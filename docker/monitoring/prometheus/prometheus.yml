@@ -23,3 +23,9 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["api:8000"]
+
+  # Service de dérive : part de features en dérive (profil Compose « drift »). Cible absente si le service n'est pas lancé : normal.
+  - job_name: opssentinel-drift
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["drift:9650"]
