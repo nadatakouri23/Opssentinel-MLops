@@ -1,0 +1,4 @@
+# Dépendances du pipeline ML (.github/workflows/pipeline-ml.yml) : celles de l'API (pandas 3, scikit-learn, MLflow)
+# plus DVC pour récupérer UN fichier de données. Mêmes versions que requirements-dev.txt.
+-r requirements.txt
+dvc==3.67.1

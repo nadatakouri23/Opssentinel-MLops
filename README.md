@@ -413,6 +413,14 @@ Le service `drift` (profil Compose optionnel) compare toutes les 15 min les feat
 elle ne lance rien toute seule. Image séparée de l'API (Evidently n'est pas encore compatible avec pandas 3). Mise en service, choix du
 seuil et limites : [docs/derive.md](docs/derive.md).
 
+### Pipeline ML (champion contre challenger)
+
+`python scripts/lancer_pipeline_ml.py` lance, après confirmation, le workflow `Pipeline ML` sur GitHub (depuis `main`,
+jamais automatiquement) : validation des données (`scripts/validate_data.py`), entraînement d'un challenger avec contrôle
+de reproductibilité, puis comparaison au champion sur val (PR-AUC +0,01, fausses alarmes, test de scénario, compatibilité
+avec l'API). Il rend un verdict tracé dans MLflow et **ne promeut rien**. Détails, secrets à créer et limites :
+[docs/pipeline-ml.md](docs/pipeline-ml.md).
+
 ### Démonstration de la boucle complète
 
 `python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection

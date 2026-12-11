@@ -1,0 +1,129 @@
+# Pipeline ML : valider les données, entraîner un challenger, le comparer au champion et rendre un VERDICT.
+#
+# Déclenchement : à la main seulement (onglet Actions, ou `python scripts/lancer_pipeline_ml.py`), et seulement
+# depuis la branche main. Rien ne le lance automatiquement : la dérive donne une recommandation, c'est vous qui décidez.
+# Ce pipeline ne PROMEUT rien : il n'écrit jamais l'alias « champion » (la promotion est une étape séparée, avec approbation).
+#
+# Secrets (à créer dans GitHub : Settings > Secrets and variables > Actions) : DAGSHUB_USERNAME et DAGSHUB_TOKEN.
+# Ils ne servent qu'à lire les données (DVC) et à tracer dans MLflow sur DagsHub ; ils ne sont écrits dans aucun fichier du dépôt.
+# Données : seul `data/processed/dataset_v2.parquet` (et son manifeste) est téléchargé. Jamais les données brutes,
+# ni le jeu externe, ni les sessions de démonstration.
+name: Pipeline ML
+
+on:
+  workflow_dispatch:
+    inputs:
+      raison:
+        description: "Pourquoi lancer le pipeline (noté dans MLflow), par exemple : dérive détectée"
+        required: false
+        default: "manuel"
+        type: string
+
+# Un seul pipeline à la fois ; on n'interrompt jamais un pipeline en cours.
+concurrency:
+  group: pipeline-ml
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MLFLOW_TRACKING_URI: https://dagshub.com/nadatakouri23/Opssentinel-MLops.mlflow
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  donnees:
+    name: "1. Données : récupération et validation"
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-pipeline.txt
+      - name: Installer les dépendances
+        run: pip install -r requirements-pipeline.txt pytest==9.2.0
+      # Les identifiants DVC vont dans .dvc/config.local (ignoré par Git, détruit avec le runner), pas dans le dépôt.
+      - name: Récupérer UN SEUL jeu de données (dvc pull ciblé)
+        env:
+          DAGSHUB_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          echo "::add-mask::$DAGSHUB_TOKEN"
+          dvc remote modify --local origin user "$DAGSHUB_USERNAME"
+          dvc remote modify --local origin password "$DAGSHUB_TOKEN"
+          dvc pull data/processed/dataset_v2.parquet data/processed/dataset_v2.manifest.json
+          ls -l data/processed
+      - name: Valider les données
+        run: python scripts/validate_data.py --json-out validation.json
+      # Ce test est sauté dans le CI (pas de données) : ici il doit VRAIMENT tourner, un test sauté fait échouer l'étape.
+      - name: Test des colonnes attendues (dépend du manifeste)
+        run: |
+          python -m pytest "tests/test_live_features.py::test_colonnes_attendues_egales_a_celles_du_dataset" -q -rs | tee pytest.txt
+          if grep -q SKIPPED pytest.txt; then echo "Le test a été sauté : le manifeste est absent."; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: donnees
+          path: |
+            data/processed/dataset_v2.parquet
+            data/processed/dataset_v2.manifest.json
+            validation.json
+          retention-days: 1
+          if-no-files-found: error
+
+  entrainement:
+    name: "2. Entraînement du challenger"
+    needs: donnees
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      run_id: ${{ steps.entrainer.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-pipeline.txt
+      - run: pip install -r requirements-pipeline.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: donnees
+          path: .
+      - name: Entraîner, contrôler la reproductibilité, tracer dans MLflow
+        id: entrainer
+        env:
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+          RAISON: ${{ inputs.raison }}
+        run: python scripts/train_challenger.py --validation-json validation.json
+
+  comparaison:
+    name: "3. Comparaison avec le champion et verdict"
+    needs: entrainement
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      eligible: ${{ steps.comparer.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-pipeline.txt
+      - run: pip install -r requirements-pipeline.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: donnees
+          path: .
+      - name: Comparer champion et challenger (sans rien promouvoir)
+        id: comparer
+        env:
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+          RUN_ID: ${{ needs.entrainement.outputs.run_id }}
+        run: python scripts/compare_models.py --run-id "$RUN_ID"

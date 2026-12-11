@@ -16,3 +16,6 @@ data/demo/
 
 # Rapports et référence de la détection de dérive (scripts/build_drift_reference.py, service drift)
 reports/
+
+# Sorties locales du pipeline ML (scripts/train_challenger.py, compare_models.py) : verdict et rapport, jamais versionnés
+ml_out/
