@@ -18,10 +18,11 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from src.features.live import PrometheusError, WINDOW_ROWS, fetch_raw_window, recent_features, window_problem
 from src.ingestion.prometheus_queries import STEP
+from src.serving.journal import AlarmJournal, DEBUT, FIN
 from src.serving.model import LoadedModel, ModelError, load_from_registry
 from src.serving.settings import Settings
 
@@ -46,6 +47,38 @@ class Prediction(BaseModel):
     k_alarme: Optional[int] = Field(default=None, description="Nombre de lignes consécutives qui déclenchent l'alarme.")
     modele: Optional[dict] = Field(default=None, description="Version et alias du modèle utilisé.")
     series_inconnues: list[str] = Field(default_factory=list, description="Séries Prometheus ignorées (absentes du dataset).")
+    _ligne: Optional[object] = PrivateAttr(default=None)   # features de la dernière ligne (jamais dans la réponse) : sert au journal des alarmes
+
+
+class Contribution(BaseModel):
+    feature: str = Field(description="Nom de la feature.")
+    contribution: float = Field(description="coefficient × valeur normalisée ; positive = pousse vers l'alarme.")
+    valeur_normalisee: float = Field(description="Valeur de la feature, normalisée comme à l'entraînement.")
+    coefficient: float = Field(description="Coefficient de la régression logistique.")
+
+
+class Evenement(BaseModel):
+    evenement: str = Field(description="`alarme_debut` ou `alarme_fin`.")
+    heure_utc: str = Field(description="Instant évalué (UTC, ISO 8601) : celui que l'on retrouve dans Prometheus et Grafana.")
+    epoch: int = Field(description="Le même instant en secondes Unix.")
+    score: float = Field(description="Score du modèle à cet instant.")
+    seuil: float = Field(description="Seuil du modèle.")
+    k_alarme: int = Field(description="Nombre de lignes consécutives au-dessus du seuil qui déclenchent l'alarme.")
+    modele: dict = Field(description="Version, alias et algorithme du modèle.")
+    image_sha: str = Field(description="Commit de l'image de l'API en service (`dev` si construite en local).")
+    contributions: Optional[list[Contribution]] = Field(
+        description="Les 5 features qui contribuent le plus au score (régression logistique seulement) ; `null` si le modèle "
+                    "n'est pas linéaire : rien n'est inventé.")
+    explication: str = Field(description="Méthode de calcul des contributions, ou raison pour laquelle elles manquent.")
+    duree_s: Optional[float] = Field(description="Fin d'alarme seulement : durée de l'alarme (secondes).")
+    score_max: Optional[float] = Field(description="Fin d'alarme seulement : score le plus haut pendant l'alarme.")
+
+
+class JournalAlarmes(BaseModel):
+    alarme_en_cours: bool = Field(description="Une alarme est active (début vu, fin pas encore vue).")
+    journal_depuis_utc: str = Field(description="Début du journal : il est en mémoire et repart de zéro au redémarrage de l'API.")
+    nombre: int = Field(description="Nombre d'événements renvoyés.")
+    evenements: list[Evenement] = Field(description="Les 50 derniers événements, du plus ancien au plus récent.")
 
 
 class State:
@@ -86,8 +119,10 @@ def predict(model: LoadedModel, settings: Settings, at: Optional[int] = None, no
                           series_inconnues=unknown)
     scores = model.score(X)
     flags = scores >= model.seuil
-    return Prediction(**base, statut="ok", score=float(scores[-1]), seuil=model.seuil, anomalie=bool(flags[-1]),
-                      alarme=bool(flags.all()), scores_recents=[float(s) for s in scores], series_inconnues=unknown)
+    result = Prediction(**base, statut="ok", score=float(scores[-1]), seuil=model.seuil, anomalie=bool(flags[-1]),
+                        alarme=bool(flags.all()), scores_recents=[float(s) for s in scores], series_inconnues=unknown)
+    result._ligne = X.iloc[-1]
+    return result
 
 
 def public_uri(uri: str) -> str:
@@ -125,6 +160,10 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
     for g in (m_score, m_alarm, m_thr, m_last):
         g.set(NAN)                       # « pas de donnée » tant qu'aucune prédiction n'a eu lieu
     m_build.labels(settings.image_sha).set(1)
+    m_events = Counter("opssentinel_alarm_events_total", "Événements du journal des alarmes, par type (début ou fin).", ["evenement"], registry=registry)
+    for kind in (DEBUT, FIN):
+        m_events.labels(kind)
+    journal = AlarmJournal(image_sha=settings.image_sha, counter=m_events)
     m_http = Counter("opssentinel_http_requests_total", "Requêtes HTTP, par route et code.", ["route", "code"], registry=registry)
     m_info = Gauge("opssentinel_model_info", "Modèle chargé (valeur 1, informations en étiquettes).",
                    ["version", "alias", "algorithme"], registry=registry)
@@ -138,6 +177,8 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
             ok = result.statut == "ok"
             m_score.set(result.score if ok else NAN)
             m_alarm.set((1 if result.alarme else 0) if ok else NAN)
+            if state.model is not None:
+                journal.observe(result, state.model, result._ligne)
 
     def autopredict(stop: threading.Event) -> None:
         """Une prédiction directe toutes les `autopredict_interval_s` secondes ; ne s'arrête jamais sur une erreur."""
@@ -247,6 +288,16 @@ def create_app(settings: Optional[Settings] = None, loader: Optional[Callable[[]
         if result.statut == "prometheus_indisponible":
             response.status_code = 503
         return result
+
+    @app.get("/alarmes", response_model=JournalAlarmes, summary="Journal des alarmes",
+             description="Les 50 derniers débuts et fins d'alarme (prédictions directes seulement), avec le score, le seuil, "
+                         "le modèle, l'image et, pour une régression logistique, les 5 features qui contribuent le plus au score "
+                         "(coefficient × valeur normalisée ; `null` pour un modèle non linéaire). Le journal est en mémoire : "
+                         "il repart de zéro au redémarrage. Chaque événement est aussi écrit en JSON dans les logs de l'API.")
+    def alarmes():
+        events = journal.events()
+        return JournalAlarmes(alarme_en_cours=journal.active, journal_depuis_utc=journal.since_utc,
+                              nombre=len(events), evenements=events)
 
     @app.get("/metrics", summary="Métriques pour Prometheus / Grafana", include_in_schema=True,
              description="Compteurs, durées, dernier score et état d'alarme, au format texte de Prometheus.")
