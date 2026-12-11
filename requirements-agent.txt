@@ -1,0 +1,3 @@
+# Dépendances OPTIONNELLES de l agent LLM (OPS-23), séparées de requirements.txt (non modifié).
+# Seulement pour le fournisseur Claude ; Ollama et les règles n en ont pas besoin.
+anthropic==2.20.0

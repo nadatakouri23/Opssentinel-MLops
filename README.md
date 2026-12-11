@@ -40,7 +40,7 @@
 Les alertes à seuil fixe (« CPU > 80 % ») ratent les dégradations lentes et
 génèrent de fausses alertes.
 
-Exemple observé dans nos données (RCAEval) : lors d'une panne CPU, le CPU du service
+Exemple tiré du jeu public RCAEval (étudié au départ) : lors d'une panne CPU, le CPU du service
 plafonne à 30 %, mais sa latence est multipliée par 10 et se propage aux services
 appelants. Un seuil fixe sur le CPU ne l'aurait jamais détectée.
 
@@ -59,7 +59,7 @@ OpsSentinel combine un cycle MLOps complet et un agent LLM :
 |---|---|
 | **MLOps** | Cycle de vie du modèle : données versionnées, entraînement tracé, registry, CI/CD, déploiement, monitoring, réentraînement |
 | **AIOps** | Surveillance de systèmes informatiques : détection d'anomalies et diagnostic d'incidents sur des microservices |
-| **LLMOps** | Agent tracé, évalué, avec mesure des hallucinations |
+| **LLMOps** | Agent de diagnostic tracé (MLflow), prompt versionné, évalué sur des incidents étiquetés, avec mesure des valeurs inventées |
 
 ---
 
@@ -69,7 +69,7 @@ Architecture cible (prévue) :
 
 ```mermaid
 flowchart TD
-    A["Sources de données<br/>SMD · RCAEval"] --> B["Ingestion"]
+    A["Données<br/>TeaStore · Locust · pannes injectées"] --> B["Ingestion"]
     B --> C["Validation<br/>Pandera"]
     C --> D["Versioning des données<br/>DVC"]
     D --> E["Entraînement<br/>MLflow"]
@@ -81,7 +81,7 @@ flowchart TD
     J -- "drift détecté" --> K["Réentraînement"]
     K -. "boucle retour" .-> E
     I --> L["Alerte"]
-    L --> M["Agent de diagnostic<br/>LangGraph · tracé Langfuse"]
+    L --> M["Agent de diagnostic<br/>LLM · vérifié · tracé MLflow"]
     M --> N["Rapport d'incident"]
     N --> O["Dashboards<br/>Grafana · Power BI"]
 ```
@@ -90,12 +90,24 @@ flowchart TD
 
 ## 3. Données
 
-Les données ne sont **pas stockées dans Git** : elles sont téléchargées par script.
+Les données ne sont **pas stockées dans Git** (`data/` est ignoré). Elles sont **produites par nous** : une application de démonstration,
+**TeaStore** (7 services), est soumise à une charge Locust et à des pannes injectées volontairement, pendant que Prometheus mesure
+tout toutes les 5 secondes. Aucun jeu public n'entre dans le modèle actuel.
 
-| Dataset | Rôle | Contenu | Licence | Lien |
-|---|---|---|---|---|
-| **SMD** (Server Machine Dataset) | Détecteur d'anomalies et boucle MLOps | 28 serveurs de production réels, répartis en 3 groupes selon le service hébergé ; 38 métriques par serveur ; une mesure par minute ; environ 5 semaines ; 708 405 lignes d'entraînement et 708 420 de test ; 4,16 % d'anomalies étiquetées | MIT | [OmniAnomaly](https://github.com/NetManAIOps/OmniAnomaly) |
-| **RCAEval — Online Boutique (RE2-OB)** | Évaluation de l'agent de diagnostic | 90 cas = 5 services en panne (checkout, currency, email, productcatalog, recommendation) × 6 types de panne (cpu, mem, disk, delay, loss, socket) × 3 répétitions ; environ 24 minutes par cas, une mesure par seconde (12 min normales puis la panne) ; 69 à 75 métriques nommées `<service>_<mesure>`, plus logs et traces ; service fautif, type de panne et heure d'injection connus pour chaque cas | MIT | [GitHub](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval) |
+| Étape | Contenu | Où |
+|---|---|---|
+| **Campagnes** | Pannes injectées par `scripts/run_campaign.py` (pilote, principale, mémoire) : `stop`, `pause`, `cpu`, `memory_leak`, `spike` ; étiquettes (type, service, heures) dans `data/raw/incident_labels_v4.csv` | [docs/campaigns.md](docs/campaigns.md), [docs/incidents.md](docs/incidents.md) |
+| **Export Prometheus** | 64 mesures par pas de 5 s : CPU, mémoire, réseau par service ; débit, erreurs et latences (p50, p95) par page | `data/raw/prometheus_export_*.parquet` |
+| **`dataset_v2`** (jeu d'entraînement) | 4 165 lignes utilisables, 80 segments, **58 incidents** répartis par incident entier : 34 en train, 12 en val, 12 en test ; les périodes de chauffe, les trous de mesure et les 120 s après chaque incident sont exclus ; le type `memory` est exclu (aucun signal visible) | [docs/dataset.md](docs/dataset.md) |
+| **`dataset_v3`** | `dataset_v2` + une campagne mixte de 30 incidents, mise à part en `test_externe` : **examen final**, jamais utilisé pour entraîner ni régler | `data/processed/dataset_v3.*` |
+
+Garde-fous : découpage par incident (jamais au milieu), aucune imputation ni normalisation dans le fichier, contrôles automatiques
+à chaque construction et au début du pipeline ML (`scripts/validate_data.py`).
+
+> **Jeux publics envisagés au départ, non utilisés par le modèle actuel :**
+> **SMD** (Server Machine Dataset, [OmniAnomaly](https://github.com/NetManAIOps/OmniAnomaly), MIT) pour le détecteur, et
+> **RCAEval** (Online Boutique, [GitHub](https://github.com/phamquiluan/RCAEval), MIT) pour l'agent. Le détecteur est entraîné sur `dataset_v2`, et l'agent est
+> évalué sur les incidents de val et de test de `dataset_v2`. Le script `scripts/explore_rcaeval_index.py` reste un outil d'exploration.
 
 ---
 
@@ -112,8 +124,8 @@ Les données ne sont **pas stockées dans Git** : elles sont téléchargées par
 | **Prometheus** | Collecte des métriques | Référence pour les métriques de services |
 | **Grafana** | Dashboards techniques | S'appuie directement sur Prometheus |
 | **Evidently** | Détection de drift | Rapports de dérive de données prêts à l'emploi |
-| **LangGraph** | Orchestration de l'agent | Flux d'enquête explicite sous forme de graphe |
-| **Langfuse** | Traçage et évaluation de l'agent | Traces et métriques LLMOps open source |
+| **LLM (API Claude, Ollama ou règles)** | Diagnostic de l'agent | Un seul appel par alarme, derrière une interface commune ; réponse vérifiée par du code |
+| **MLflow (tracing)** | Traçage de l'agent | Même serveur que le suivi des expériences (DagsHub) ; Langfuse reste le plan B |
 | **Power BI** | Dashboards de synthèse | Restitution orientée métier des incidents |
 
 > **Choix d'exclusion** : Kubernetes et Kafka sont volontairement écartés. Ils ne sont pas
@@ -141,7 +153,7 @@ Opssentinel-MLops/
 │   ├── training/        # Entraînement et suivi (MLflow)
 │   ├── serving/         # API de scoring (FastAPI)
 │   ├── monitoring/      # Métriques et détection de drift
-│   └── agent/           # Agent de diagnostic (LangGraph)
+│   └── agent/           # Agent de diagnostic (LLM, vérification, traçage)
 └── tests/               # Tests automatisés
 ```
 
@@ -153,7 +165,7 @@ Opssentinel-MLops/
 | `docker/` | Images et configuration de déploiement |
 | `docs/` | Documentation technique et de projet |
 | `notebooks/` | Notebooks d'exploration |
-| `scripts/` | Scripts hors application ; contient pour l'instant `explore_rcaeval_index.py`, qui explore l'index des cas RCAEval |
+| `scripts/` | Scripts hors application ; construction du jeu de données, entraînement, campagnes, pipeline ML, démonstrations, agent LLM (`demo_agent.py`, `eval_agent.py`) ; `explore_rcaeval_index.py` explore l'index des cas RCAEval |
 | `src/ingestion/` | Lecture et chargement des sources de données |
 | `src/validation/` | Schémas et contrôles de qualité des données |
 | `src/features/` | Préparation des variables pour le modèle |
@@ -196,8 +208,9 @@ python scripts/download_data.py
 |---|---|
 | Cloner le repository, créer le `.venv` | Disponible |
 | Installer les dépendances | À venir |
-| Télécharger les données (SMD, RCAEval) | À venir |
-| Lancer l'API, l'entraînement, l'agent | À venir |
+| Données | Produites par les campagnes sur TeaStore (voir « Données » et [docs/dataset.md](docs/dataset.md)) ; pas de téléchargement |
+| Lancer l'API, l'entraînement | Voir les sections suivantes |
+| Lancer l'agent de diagnostic | `python scripts/demo_agent.py --provider rules` (voir « Agent LLM de diagnostic ») |
 
 ---
 
@@ -423,6 +436,23 @@ approbation (environnement GitHub `production`) avant de déplacer l'alias `cham
 Détails, secrets et environnement à créer, limites :
 [docs/pipeline-ml.md](docs/pipeline-ml.md).
 
+### Agent LLM de diagnostic (LLMOps)
+
+À partir d'une alarme (format de `GET /alarmes`) et des mesures autour de son heure, l'agent rend un JSON : service suspect,
+type de panne (`stop`, `pause`, `cpu`, `memory_leak`, `spike` ou `inconnu`), confiance, preuves citées et explication en 3 phrases.
+Le LLM ne voit que des **faits numérotés calculés par du code** ; toute valeur qu'il cite est vérifiée, et une réponse qui invente
+une valeur est remplacée par « inconnu ». Chaque appel est tracé (entrée, réponse, durée, tokens, coût estimé, version du prompt) dans
+`reports/agent/traces.jsonl` et, avec `--mlflow`, dans MLflow. Le prompt est un fichier versionné (`src/agent/prompts/`).
+
+```bash
+python scripts/demo_agent.py --provider rules      # sans clé ni réseau (règles fixes)
+python scripts/demo_agent.py                       # avec Claude si ANTHROPIC_API_KEY est dans .env (voir .env.agent.example)
+python scripts/eval_agent.py --provider rules      # tableau d'évaluation sur les 24 incidents de val et test
+python -m pytest tests/test_agent.py -q            # tests avec un faux LLM, sans réseau
+```
+Options du LLM, clé, traçage, résultats mesurés (le plancher « règles » ; aucun chiffre de vrai LLM tant qu'il n'a pas été lancé)
+et limites : [docs/agent.md](docs/agent.md).
+
 ### Démonstration de la boucle complète
 
 `python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection
@@ -478,12 +508,12 @@ Plan sur 8 semaines.
 - [ ] **S1-2 — Données et baseline** : ingestion, validation, premier détecteur de référence
 - [ ] **S3-4 — API déployée, monitoring, boucle complète** : API de scoring, monitoring, cycle de bout en bout
 - [ ] **S5-6 — Drift, réentraînement automatique, agent** : détection de drift, réentraînement automatique, agent de diagnostic
-- [ ] **S7 — LLMOps complet et Power BI** : traçage et évaluation de l'agent, dashboards Power BI
+- [ ] **S7 — LLMOps complet et Power BI** : traçage et évaluation de l'agent (première version faite, OPS-23 : à mesurer avec un vrai LLM), dashboards Power BI
 - [ ] **S8 — Documentation et démo** : documentation finale et démonstration
 
 ---
 
 ## 9. Références
 
-- **SMD** — Su, Y., Zhao, Y., Niu, C., Liu, R., Sun, W., Pei, D. *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly). KDD 2019. [Dépôt](https://github.com/NetManAIOps/OmniAnomaly)
-- **RCAEval** — Pham, L. et al. *RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data*. WWW 2025. [Dépôt](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval)
+- **SMD** (envisagé au départ, non utilisé par le modèle actuel) — Su, Y., Zhao, Y., Niu, C., Liu, R., Sun, W., Pei, D. *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly). KDD 2019. [Dépôt](https://github.com/NetManAIOps/OmniAnomaly)
+- **RCAEval** (envisagé au départ, non utilisé par le modèle actuel) — Pham, L. et al. *RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data*. WWW 2025. [Dépôt](https://github.com/phamquiluan/RCAEval) · [Hugging Face](https://huggingface.co/datasets/phamquiluan/RCAEval)
