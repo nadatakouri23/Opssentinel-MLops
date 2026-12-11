@@ -86,7 +86,8 @@ def main(argv=None):
     challenger = pl.best_candidate(cands)
     with mlflow.start_run(run_name=f"challenger_{challenger.name}") as run:
         mlflow.set_tags({**run_tags(sha_full, args.reason), "champion_version": champion.version,
-                         "reproductibilite": "ok" if repro["ok"] else "echec", "algorithme": challenger.algo})
+                         "reproductibilite": "ok" if repro["ok"] else "echec", "algorithme": challenger.algo,
+                         "dataset": args.data.stem})
         mlflow.log_dict(repro, "reproductibilite.json")
         if args.validation_json and args.validation_json.exists():
             mlflow.log_artifact(str(args.validation_json), artifact_path="donnees")

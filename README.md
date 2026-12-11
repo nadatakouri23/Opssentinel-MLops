@@ -418,7 +418,9 @@ seuil et limites : [docs/derive.md](docs/derive.md).
 `python scripts/lancer_pipeline_ml.py` lance, après confirmation, le workflow `Pipeline ML` sur GitHub (depuis `main`,
 jamais automatiquement) : validation des données (`scripts/validate_data.py`), entraînement d'un challenger avec contrôle
 de reproductibilité, puis comparaison au champion sur val (PR-AUC +0,01, fausses alarmes, test de scénario, compatibilité
-avec l'API). Il rend un verdict tracé dans MLflow et **ne promeut rien**. Détails, secrets à créer et limites :
+avec l'API). Il rend un verdict tracé dans MLflow ; si le verdict est « éligible », un job de **promotion** attend votre
+approbation (environnement GitHub `production`) avant de déplacer l'alias `champion` (retour arrière : `scripts/rollback_model.py`).
+Détails, secrets et environnement à créer, limites :
 [docs/pipeline-ml.md](docs/pipeline-ml.md).
 
 ### Démonstration de la boucle complète

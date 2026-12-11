@@ -32,14 +32,17 @@ def read_recommendation(path=None):
         return None
 
 
-def build_command(raison, gh="gh"):
-    return [gh, "workflow", "run", WORKFLOW, "--ref", REF, "-f", f"raison={raison}"]
+def build_command(raison, gh="gh", essai=False):
+    cmd = [gh, "workflow", "run", WORKFLOW, "--ref", REF, "-f", f"raison={raison}"]
+    return cmd + (["-f", "essai_promotion=true"] if essai else [])
 
 
 def main(argv=None, ask=input, run=subprocess.run, which=shutil.which):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--raison", default=None, help="noté dans MLflow (défaut : la raison de la recommandation, sinon « manuel »)")
     ap.add_argument("--oui", action="store_true", help="ne pas demander de confirmation")
+    ap.add_argument("--essai-promotion", action="store_true",
+                    help="répète la promotion sur un modèle JETABLE (le vrai registre n'est pas touché ; l'approbation GitHub reste demandée)")
     args = ap.parse_args(argv)
 
     gh = which("gh")
@@ -53,9 +56,11 @@ def main(argv=None, ask=input, run=subprocess.run, which=shutil.which):
     else:
         print("Aucune recommandation de dérive trouvée (reports/drift/derniere_recommandation.json).")
     raison = args.raison or ("derive detectee" if reco and reco.get("derive_detectee") else "manuel")
-    cmd = build_command(raison, gh)
+    cmd = build_command(raison, gh, args.essai_promotion)
     print(f"\nCommande : {' '.join(cmd)}")
-    print("Le pipeline valide les données, entraîne un challenger et rend un verdict. Il ne promeut rien.")
+    print("Le pipeline valide les données, entraîne un challenger et rend un verdict.")
+    print("Une promotion n'a lieu que si le verdict est « éligible » ET après VOTRE approbation dans GitHub "
+          "(environnement « production »)." + (" Mode essai : modèle jetable, le vrai registre n'est pas touché." if args.essai_promotion else ""))
     if not args.oui and ask("Lancer le pipeline ML sur GitHub ? Tapez « oui » pour confirmer : ").strip().lower() != "oui":
         print("Annulé : rien n'a été lancé.")
         return 1
