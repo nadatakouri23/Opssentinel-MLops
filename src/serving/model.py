@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
 
 from src.features.live import RAW_COLUMNS, WINDOW_ROWS, window_features
 
@@ -36,6 +38,33 @@ class LoadedModel:
         if self.score_kind == "decision_function":
             return np.asarray(self.pipe.decision_function(X), dtype=float)
         return np.asarray(self.pipe.predict_proba(X)[:, 1], dtype=float)
+
+    def expliquer(self, ligne: pd.Series, n: int = 5) -> dict:
+        """Les `n` features qui contribuent le plus au score de `ligne`, SEULEMENT si le calcul est exact.
+
+        Pour une normalisation (StandardScaler) suivie d'une régression logistique, le score est la somme
+        `ordonnée à l'origine + Σ coefficient × valeur normalisée` : chaque terme est la contribution de sa feature
+        (positive = pousse vers l'alarme). Pour tout autre modèle (forêt aléatoire, etc.), aucune contribution par
+        feature n'existe à un instant donné : on le dit, on n'invente rien (pas d'importance globale à la place).
+        """
+        steps = [step for _, step in getattr(self.pipe, "steps", [])]
+        last = steps[-1] if steps else self.pipe
+        linear = (len(steps) == 2 and isinstance(steps[0], StandardScaler) and isinstance(steps[1], LogisticRegression)
+                  and self.score_kind == "decision_function" and steps[1].coef_.shape == (1, len(self.features)))
+        if not linear:
+            return {"disponible": False, "contributions": None,
+                    "explication": f"contributions non disponibles : {type(last).__name__} n'est pas une régression "
+                                   f"logistique avec normalisation (modèle non linéaire) ; aucune explication inventée."}
+        scaler, lr = steps
+        z = scaler.transform(pd.DataFrame([ligne[self.features].to_numpy(dtype=float)], columns=self.features))[0]
+        coef = lr.coef_[0]
+        contrib = coef * z
+        order = np.argsort(-contrib, kind="stable")[:n]
+        return {"disponible": True,
+                "contributions": [{"feature": self.features[i], "contribution": float(contrib[i]),
+                                   "valeur_normalisee": float(z[i]), "coefficient": float(coef[i])} for i in order],
+                "explication": f"régression logistique : contribution = coefficient × valeur normalisée ; les {n} plus fortes, "
+                               f"de la plus haute à la plus basse (une valeur négative réduit le score)."}
 
 
 def live_feature_names() -> list:

@@ -401,6 +401,10 @@ troisième règle se déclenche tant que TeaStore et Locust sont arrêtés (aucu
 façon masquée) ; avec `--test-alerte-api`, il arrête l'API environ 3 minutes pour voir la règle « API indisponible »
 passer à *Firing*, puis redémarre le conteneur.
 
+### Journal des alarmes
+
+À chaque début et fin d'alarme, l'API écrit une ligne JSON dans ses logs (`docker logs opssentinel-api`) : type d'événement, heure UTC, score, seuil, modèle, sha de l'image et, pour la régression logistique, les 5 features qui contribuent le plus au score (coefficient × valeur normalisée ; `null` pour un modèle non linéaire). `GET /alarmes` renvoie les 50 derniers événements (journal en mémoire, perdu au redémarrage) ; le compteur `opssentinel_alarm_events_total` compte les débuts et les fins.
+
 ### Démonstration de la boucle complète
 
 `python scripts/demo_boucle_complete.py` provoque 4 vraies pannes (fuite mémoire, arrêt, CPU, pic de trafic), mesure la détection
