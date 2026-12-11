@@ -47,7 +47,7 @@ Script : [`scripts/demo_boucle_complete.py`](../scripts/demo_boucle_complete.py)
 5. **Remise à la normale**, quoi qu'il arrive (erreur, Ctrl+C) : `inject_incident.py reset`.
 6. **Rapport** : tableau des pannes et fausses alarmes.
 
-Durée prévue : **environ 38 min** (maximum possible : un rétablissement lent peut ajouter jusqu'à 7 min).
+Durée prévue : **environ 38 min** (réelle : 33 min) (maximum possible : un rétablissement lent peut ajouter jusqu'à 7 min).
 Mémoire : au moins 2 100 Mo disponibles dans la VM Docker pour la fuite (plafond de 600 Mo + 1 500 Mo
 de marge), 1 500 Mo pour le reste de la démonstration.
 
@@ -111,17 +111,33 @@ puis « 45 dernières minutes » pour la dernière. Garde l'heure visible dans l
 
 ## Résultats
 
-*À remplir après l'exécution, à partir de `data/demo/<campaign_id>/rapport.md`. Aucun chiffre n'est
-inventé ici.*
+Exécution du 10 décembre 2026 (`demo-20261210T223837Z`, 22:40 à 23:13 UTC, soit 33 min), image de l'API
+`622bf11` (commit de fusion de la partie 3, publiée par le CD). Les 4 pannes ont été rétablies
+(`status = ok`), aucune n'a été sautée : la VM Docker avait 3,4 Go de mémoire disponible pour la fuite.
 
 | Panne | Service | Détectée | Délai de détection | Alerte Grafana | Délai avant firing |
 |---|---|---|---|---|---|
-| memory_leak | recommender | | | | |
-| stop | recommender | | | | |
-| cpu | webui | | | | |
-| spike | — | | | | |
+| memory_leak | recommender | oui | 40 s | déclenchée | 91 s |
+| stop | recommender | oui | 34 s | déclenchée | 78 s |
+| cpu | webui | oui | 32 s | déclenchée | 94 s |
+| spike | — | oui (limite) | 29 s | **non déclenchée** | — |
 
-Fausses alarmes : … sur … min de période normale comptée.
+Fausses alarmes : **0** sur 13 min 06 s de période normale comptée.
+
+Ce que montrent ces chiffres :
+
+- **La chaîne complète fonctionne** : les 4 pannes ont allumé l'alarme de l'API entre 29 et 40 s après
+  leur début, et l'alerte Grafana « Alarme active » est passée en *Firing* pour 3 pannes sur 4.
+- **Le `spike` est à la limite.** L'alarme n'a duré qu'une seule prédiction (15 s, à 23:08:46), avec un score
+  de −0,18 pour un seuil de −0,36, donc juste au-dessus. La règle Grafana exige 30 s d'alarme continue :
+  elle n'a même pas atteint l'état « en attente ». C'est cohérent avec l'examen final, où le spike est le
+  type le plus court à détecter mais aussi le moins marqué. Ce n'est pas corrigé ici : la démonstration
+  ne sert pas à régler une règle ni un seuil.
+- **Le délai avant *Firing* (78 à 94 s)** dépasse de peu la durée du `stop` (90 s) : c'est la raison du
+  choix de 90 s plutôt que 60 s pour cette panne.
+- **Deux alarmes courtes ont eu lieu pendant la chauffe** (22:40:13 et 22:41:44, 15 s chacune). La chauffe
+  est exclue du comptage par construction, et la règle Grafana ne s'est pas déclenchée. Elles sont signalées
+  par honnêteté : elles surviennent dans les premières minutes qui suivent le démarrage de la charge.
 
 ## Limites
 
